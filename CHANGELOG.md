@@ -1,5 +1,13 @@
 # VidGrid changelog
 
+## 1.6.0
+- No repeats: with 🔀 or ♥🔀, a tile plays every video in its folder (or every favorite) once before any comes round again, and never the same one twice in a row. Video rotation follows the same rule.
+- Playback speed for each tile, from 0.5× to 2×, in the tile's controls. It's remembered.
+- Hover over a video in the library, favorites or history to see a muted preview. Formats that need converting show their converted copy if they've been played before (hovering never starts a conversion).
+- ⧉ on a tile opens it in its own window (for example on a second screen), with all its controls and hotkeys. Close that window, or press ⧈, to put it back in the grid where it left off. Spotlight rotation leaves popped-out tiles alone.
+- Undo close: closing a tile (✕, or fewer tiles) shows an Undo notice, and Ctrl+Z also brings the tiles back with their video, position and settings.
+- Needs the new app build (the pop-out windows are a change to the app itself).
+
 ## 1.5.1
 - Duo spotlight rotation never moves a big tile into the other big spot: the new big tiles always come from the small ones. (Before, with pins or only three tiles, the two big tiles could swap or one could take the other's place.) With just one small tile free, the two big spots take turns giving way to it.
 
