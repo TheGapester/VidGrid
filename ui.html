@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-IanVB9RIr+lN6Q08bqBvX7WE9Qho5nn4dNrvD+41PHM='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-2XXUNBdr5j3oP7/V9AeelrsHAEbpovsIW9xGhzARTxM='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -145,6 +145,9 @@
   /* Background mode: only the videos, edge to edge (this window takes no clicks) */
   body.bg #side, body.bg #openSide, body.bg .bar, body.bg .ctl, body.bg .msg, body.bg #divider, body.bg #toasts { display:none !important; }
   body.bg .tile { border:0; border-radius:0; }
+
+  /* A live camera tile: nothing to seek, skip or hear */
+  .tile.live .ctl, .tile.live .fav { display:none; }
 
   /* A tile popped out into its own window fills it */
   body.popwin { background:#000; }
@@ -343,8 +346,8 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.8.0";
-const NEEDS_BRIDGE = 3;
+const UI_VERSION = "1.9.0";
+const NEEDS_BRIDGE = 4;
 
 // vg: what the app (preload.js) lets this page do.
 const log = m => vg.log(m);
@@ -386,7 +389,8 @@ let sel       = store.get("vg_sel", null);
 
 // One entry per tile. hist/hi: that tile's own play history, for ⏮ / ⏭.
 const newTile = () => ({ id: Math.random().toString(36).slice(2, 10), folder: null, file: null, t: 0, loop: false,
-  order: "shuffle", pin: false, vol: 100, muted: true, fit: "fit", rate: 1, hist: [], hi: -1, started: 0, bag: null });
+  order: "shuffle", pin: false, vol: 100, muted: true, fit: "fit", rate: 1, hist: [], hi: -1, started: 0, bag: null,
+  cam: null, camLabel: "" });   // cam: a live camera (e.g. OBS Virtual Camera) showing in place of videos
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 let tiles = store.get("vg_tiles", []);
 tiles = (Array.isArray(tiles) ? tiles : []).slice(0, MAX_TILES).map(t => Object.assign(newTile(), t));
@@ -549,11 +553,13 @@ function pickNext(T) {
 }
 function restart(T) { const v = rt.get(T.id).v; v.currentTime = 0; v.play().catch(() => {}); }
 function next(T) {
+  if (T.cam) return;
   if (T.hi < T.hist.length - 1) { T.hi++; return play(T, T.hist[T.hi], false); }
   const f = pickNext(T);
   f ? play(T, f) : T.file && restart(T);       // no folder: nothing new to go to
 }
 function prev(T) {
+  if (T.cam) return;
   if (T.hi > 0) { T.hi--; return play(T, T.hist[T.hi], false); }
   const list = T.folder && lists.get(T.folder);
   if (T.order !== "name" || !list?.length) return T.file && restart(T);
@@ -575,7 +581,7 @@ function play(T, file, push = true) {
     T.hist = [...T.hist.slice(0, T.hi + 1), file].slice(-50);
     T.hi = T.hist.length - 1;
   }
-  T.file = file; T.started = Date.now();
+  T.file = file; T.cam = null; T.started = Date.now();
   if (T.bag && !T.bag.seen.includes(file)) T.bag.seen.push(file);    // counts as played in this round
   hist.unshift({ file, tile: T.id, start: Date.now(), end: null });
   saveHist();
@@ -592,7 +598,7 @@ function endHist(T) {
 const prepMsg = new Map();   // file -> "Preparing…" text while the app converts it
 function setMsg(T, text) {
   const m = rt.get(T.id).el.querySelector(".msg");
-  m.textContent = text || (T.file ? "" : T.folder ? "This folder has no videos." : "No video yet. Pick a folder with 📁, click a video in the library, or drop videos here.");
+  m.textContent = text || (T.file || T.cam ? "" : T.folder ? "This folder has no videos." : "No video yet. Pick a folder with 📁, click a video in the library, or drop videos here.");
   m.classList.toggle("show", !!m.textContent);
 }
 
@@ -603,13 +609,55 @@ function load(T, at = 0) {
   R.token++; R.level = 0; R.resume = at; clearTimeout(R.skip);
   v.loop = T.loop; v.muted = T.muted; v.volume = T.vol / 100;
   v.defaultPlaybackRate = v.playbackRate = T.rate;     // kept when the source changes (e.g. to a converted copy)
-  if (T.file) { v.src = urlOf(T.file); v.play().catch(() => {}); }
+  stopCam(R);
+  if (T.file && !T.cam) { v.src = urlOf(T.file); v.play().catch(() => {}); }
   else { v.removeAttribute("src"); v.load(); }
   setMsg(T); paint(T);
+  if (T.cam) startCam(T);
 }
+
+/* ---- Live cameras (e.g. OBS Virtual Camera): picture only, never sound ---- */
+async function cameras() {
+  const list = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  let devs = await list();
+  if (devs.length && !devs[0].label) {                 // names only show once camera access has been used
+    try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()); } catch {}
+    devs = await list();
+  }
+  return devs;
+}
+async function startCam(T) {
+  const R = rt.get(T.id), token = R.token;
+  try {
+    const devs = await cameras(), dev = devs.find(d => d.deviceId === T.cam) || devs.find(d => d.label === T.camLabel);
+    if (!dev) throw new Error("not connected");
+    T.cam = dev.deviceId;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { deviceId: { exact: dev.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+    if (token !== R.token) return stream.getTracks().forEach(t => t.stop());   // the tile changed meanwhile
+    R.v.srcObject = stream;
+    R.v.play().catch(() => {});
+    setMsg(T);
+  } catch (e) {
+    if (token === R.token) setMsg(T, `${T.camLabel || "The camera"} isn't available (${e.message}). For OBS, click Start Virtual Camera.`);
+  }
+}
+function stopCam(R) {
+  R.v.srcObject?.getTracks().forEach(t => t.stop());
+  R.v.srcObject = null;
+}
+function setCamera(T, dev) {
+  endHist(T);
+  T.cam = dev.deviceId; T.camLabel = dev.label;
+  load(T); saveTiles(); renderSide();
+}
+// A camera that wasn't there (or OBS's camera that wasn't started) is tried again when cameras change.
+navigator.mediaDevices.addEventListener("devicechange", () => {
+  for (const T of tiles) if (T.cam && !rt.get(T.id).v.srcObject) load(T);
+});
 async function failed(T) {
   const R = rt.get(T.id), file = T.file;
-  if (!file) return;
+  if (!file || T.cam) return;
   if (R.level >= 2) return gaveUp(T, "even the converted copy won't play");
   const token = ++R.token;
   prepMsg.set(file, "Preparing this video…");
@@ -633,7 +681,7 @@ function gaveUp(T, why) {
 const noSound = new Set();   // files checked and found to have no sound at all
 function checkSound(T) {
   const R = rt.get(T.id), v = R.v, token = R.token, file = T.file;
-  if (R.level || noSound.has(file) || R.soundChecked === token) return;
+  if (T.cam || R.level || noSound.has(file) || R.soundChecked === token) return;
   R.soundChecked = token;
   setTimeout(async () => {
     if (token !== R.token || v.paused || v.webkitAudioDecodedByteCount > 0 || !v.webkitVideoDecodedByteCount) return;
@@ -741,17 +789,19 @@ function paint(T) {
   if (!R) return;
   const e = R.el, q = s => e.querySelector(s), v = R.v;
   q(".num").textContent = tiles.indexOf(T) + 1;
-  q(".name").textContent = T.file ? baseName(T.file) : "Empty";
+  q(".name").textContent = T.cam ? "📷 " + (T.camLabel || "Camera") : T.file ? baseName(T.file) : "Empty";
   q(".name").title = T.file || "";
   q(".fold").classList.toggle("none", !T.folder);
-  q(".fold").title = (T.folder ? "Folder: " + T.folder : "No folder") + "\nClick to choose this tile's folder";
+  q(".fold").textContent = T.cam ? "📷" : "📁";
+  q(".fold").title = (T.cam ? "Camera: " + T.camLabel : T.folder ? "Folder: " + T.folder : "No folder") + "\nClick to choose what this tile shows";
   q(".pin").classList.toggle("is", T.pin);
   q(".fav").classList.toggle("is", favs.includes(T.file));
   q(".fav").disabled = !T.file;
   q(".fit").textContent = T.fit === "fill" ? "Fill" : "Fit";
   q(".fit").title = T.fit === "fill" ? "Filling the tile (edges trimmed). Click to show the whole picture." : "Showing the whole picture. Click to fill the tile.";
   e.classList.toggle("fill", T.fit === "fill");
-  e.classList.toggle("empty", !T.file);
+  e.classList.toggle("empty", !T.file && !T.cam);
+  e.classList.toggle("live", !!T.cam);
   q(".play").textContent = v.paused ? "▶" : "⏸";
   e.classList.toggle("paused", !!T.file && v.paused);
   q(".order").textContent = ORDERS[T.order].label;
@@ -778,19 +828,23 @@ function select(id) {
   sel = id; store.set("vg_sel", sel); paintAll();
 }
 
-// Folder menu: the library's folders, another folder, or none.
+// Source menu: the library's folders, another folder, a live camera, or none.
 async function setFolder(T, dir) {
-  T.folder = dir; paint(T); saveTiles();
+  T.folder = dir; T.cam = null; paint(T); saveTiles();
   if (!lists.has(dir)) await loadList(dir);
   const f = pickNext(T);
   if (f) play(T, f); else setMsg(T);
 }
-function folderMenu(T, anchor) {
+async function folderMenu(T, anchor) {
+  const cams = await cameras().catch(() => []);
   showMenu(anchor, [
-    ...lib.folders.map(d => ({ label: (d === T.folder ? "✓ " : "   ") + baseName(d), title: d, run: () => setFolder(T, d) })),
-    ...(lib.folders.length ? [null] : []),
-    { label: "Choose a folder…", run: async () => { const d = await vg.lib.pickFolder(); if (d) { await setLib(await vg.lib.get()); setFolder(T, d); } } },
-    { label: "No folder", run: () => { T.folder = null; paint(T); saveTiles(); if (!T.file) setMsg(T); } }
+    ...lib.folders.map(d => ({ label: (!T.cam && d === T.folder ? "✓ " : "   ") + "📁 " + baseName(d), title: d, run: () => setFolder(T, d) })),
+    { label: "   Choose a folder…", run: async () => { const d = await vg.lib.pickFolder(); if (d) { await setLib(await vg.lib.get()); setFolder(T, d); } } },
+    null,
+    ...cams.map(c => ({ label: (c.deviceId === T.cam ? "✓ " : "   ") + "📷 " + (c.label || "Camera"), run: () => setCamera(T, c) })),
+    ...(T.cam ? [{ label: "   Stop the camera", run: () => { T.cam = null; load(T, T.t); saveTiles(); } }] : []),
+    ...(cams.length ? [null] : []),
+    { label: "   No folder", run: () => { T.folder = null; paint(T); saveTiles(); if (!T.file) setMsg(T); } }
   ]);
 }
 const menu = $("menu");
@@ -822,14 +876,6 @@ function addTile() {
   tiles.push(T); grid.append(makeTile(T)); load(T);
   saveTiles(); layout(); paintAll();
 }
-function removeTile(T) {
-  if (tiles.length === 1) { endHist(T); T.file = null; T.hist = []; T.hi = -1; load(T); saveTiles(); return renderSide(); }
-  endHist(T);
-  const R = rt.get(T.id);
-  R.v.removeAttribute("src"); R.v.load(); R.el.remove(); rt.delete(T.id);
-  tiles = tiles.filter(x => x !== T);
-  saveTiles(); layout(); paintAll(); renderSide();
-}
 // Sets how many tiles there are: adds empty ones, or closes the last unpinned ones.
 function setCount(n) {
   while (tiles.length < n) addTile();
@@ -853,8 +899,8 @@ function removeTile(T) {
   endHist(T);
   const R = rt.get(T.id);
   if (R.win) { R.win.close(); R.win = null; }               // its window closes; the tile goes with it
-  if (tiles.length === 1) { T.file = null; T.hist = []; T.hi = -1; load(T); saveTiles(); return renderSide(); }   // the last tile is emptied, not removed
-  R.v.removeAttribute("src"); R.v.load(); R.el.remove(); rt.delete(T.id);
+  if (tiles.length === 1) { T.file = T.cam = null; T.hist = []; T.hi = -1; load(T); saveTiles(); return renderSide(); }   // the last tile is emptied, not removed
+  stopCam(R); R.v.removeAttribute("src"); R.v.load(); R.el.remove(); rt.delete(T.id);
   tiles = tiles.filter(x => x !== T);
   saveTiles(); layout(); paintAll(); renderSide();
 }
@@ -1152,7 +1198,7 @@ function spinStep() {
   if (movesSpot() && mode === "duo") spinDuo();
   else if (movesSpot()) { ensureSpot(); if (!tileOf(spot).pin) spotlight(nextFree(spot)); }   // with "both" the sound follows
   else {
-    const g = inGrid(), cur = g.find(T => !T.muted);
+    const g = inGrid().filter(T => !T.cam), cur = g.find(T => !T.muted);   // cameras have no sound
     if (cur?.pin) return;
     soundTo(cur ? nextFree(cur.id) : (g.find(T => !T.pin) ?? g[0]).id);
   }
@@ -1200,7 +1246,7 @@ function restartRot() {
   if (rot.on) rotTimer = setInterval(rotate, Math.max(10, rot.sec) * 1000);
 }
 function rotate() {
-  const can = tiles.filter(T => !T.pin && (rot.favs ? favs : sourceOf(T)).length);
+  const can = tiles.filter(T => !T.pin && !T.cam && (rot.favs ? favs : sourceOf(T)).length);
   for (const T of rot.all ? can : can.sort((a, b) => a.started - b.started).slice(0, 1))
     play(T, rot.favs ? pickRandom(favs, T, "♥") : pickNext(T));
 }
