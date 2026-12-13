@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-X6GrbMIvJFyAykMWq8lFtKNntQdut+nqXCrAZnGkYdk='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-WP6khg5g1Z6ok4OcbLDrus1cZC1g9e8UytZpk1TX1Ko='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -213,12 +213,21 @@
       <button id="fsBtn" title="Fullscreen the grid (Esc to exit)">⛶ Fullscreen</button>
       <button id="playAll" title="Pause every tile, or play them all if they're all paused">⏯ Play / pause</button>
     </div>
+    <div class="row split">
+      <button id="muteAll" title="Turn the sound off on every tile">🔇 Mute all</button>
+      <button id="unmuteAll" title="Turn the sound on for every tile">🔊 Unmute all</button>
+    </div>
   </section>
 
   <section>
     <h2>Rotate</h2>
-    <label class="row"><span class="dim" title="Every so often, unpinned tiles move on to another video from their folder (random with 🔀 on, the next one with it off).">Rotate videos</span><input id="rotOn" type="checkbox"></label>
-    <label class="row"><span class="dim">Every (seconds)</span><input id="rotSec" type="number" min="10" step="10"></label>
+    <label class="row"><span class="dim" title="Automatically move the spotlight and/or the sound to the next tile">Spotlight</span>
+      <select id="spinSel"><option value="off">Off</option><option value="spot">Spotlight</option><option value="sound">Sound</option><option value="both">Spotlight + sound</option></select>
+    </label>
+    <label class="row"><span class="dim">Every (seconds)</span><input id="spinSec" type="number" min="5" step="5"></label>
+    <p class="hint">Picking a tile yourself stops it. Pinned tiles (📍) are skipped.</p>
+    <label class="row" style="margin-top:10px"><span class="dim" title="Every so often, unpinned tiles move on to another video from their folder (random with 🔀 on, the next one with it off).">Rotate videos</span><input id="rotOn" type="checkbox"></label>
+    <label class="row"><span class="dim">Swap every (seconds)</span><input id="rotSec" type="number" min="10" step="10"></label>
     <label class="row"><span class="dim" title="Swap in random favorites instead, from any folder. Tiles without a folder take part too.">Favorites only</span><input id="rotFavs" type="checkbox"></label>
     <label class="row"><span class="dim">Swap</span>
       <select id="rotAll"><option value="0">One tile at a time</option><option value="1">All tiles at once</option></select>
@@ -252,8 +261,7 @@
   <section>
     <h2>Sound</h2>
     <label class="row"><span class="dim" title="Turning sound on for one tile mutes the others.">One tile with sound at a time</span><input id="soloChk" type="checkbox"></label>
-    <div class="row split"><button id="muteAll">🔇 Mute all</button></div>
-    <p class="hint">Use 🔇 / 🔊 on each tile to turn its sound on or off.</p>
+    <p class="hint">Off: each tile's 🔇 / 🔊 turns only that tile's sound on or off, so several can play sound at once.</p>
   </section>
   <section>
     <h2>Playback</h2>
@@ -315,7 +323,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.1.0";
+const UI_VERSION = "1.3.0";
 const NEEDS_BRIDGE = 1;
 
 // vg: what the app (preload.js) lets this page do.
@@ -342,8 +350,9 @@ let cols      = store.get("vg_cols", "auto");
 let spotPos   = store.get("vg_spotpos", "auto");
 let stripFrac = store.get("vg_strip", STRIP_DEFAULT);
 let collapsed = store.get("vg_collapsed", false);
-let soloSound = store.get("vg_solo", true);
+let soloSound = store.get("vg_solo", false);   // on: turning one tile's sound on mutes the others
 let pauseMin  = store.get("vg_pausemin", true);
+let spin      = Object.assign({ mode: "off", sec: 30 }, store.get("vg_spin", {}));   // spotlight / sound rotation
 let rot       = Object.assign({ on: false, sec: 120, favs: false, all: false }, store.get("vg_rot", {}));
 let favs      = store.get("vg_favs", []).filter(isPath);
 let hist      = store.get("vg_hist", []).filter(h => isPath(h?.file));     // [{file, tile, start, end}] newest first
@@ -609,7 +618,7 @@ function makeTile(T) {
   q(".fold").onclick = ev => folderMenu(T, ev.currentTarget);
   q(".pin").onclick = () => { T.pin = !T.pin; paint(T); saveTiles(); };
   q(".fav").onclick = () => T.file && toggleFav(T.file);
-  q(".star").onclick = () => spotlight(T.id);
+  q(".star").onclick = () => spotlight(T.id, true);
   q(".fit").onclick = () => { T.fit = T.fit === "fit" ? "fill" : "fit"; paint(T); saveTiles(); };
   q(".fs").onclick = () => toggleFs(e);
   q(".del").onclick = () => removeTile(T);
@@ -618,7 +627,7 @@ function makeTile(T) {
   q(".play").onclick = () => v.paused ? v.play().catch(() => {}) : v.pause();
   q(".shuf").onclick = () => { T.shuffle = !T.shuffle; paint(T); saveTiles(); };
   q(".end").onclick = () => { T.loop = !T.loop; v.loop = T.loop; paint(T); saveTiles(); };
-  q(".snd").onclick = () => setSound(T, T.muted);
+  q(".snd").onclick = () => { if (movesSound()) stopSpin(); setSound(T, T.muted); };
   q(".vol").oninput = ev => { T.vol = +ev.target.value; v.volume = T.vol / 100; saveTiles(); };
   const seek = q(".seek"), time = q(".time");
   seek.oninput = () => { if (v.duration) v.currentTime = seek.value / 1000 * v.duration; };
@@ -635,11 +644,8 @@ function makeTile(T) {
     if (R.resume) { v.currentTime = Math.min(R.resume, Math.max(0, v.duration - 1)); R.resume = 0; }
   };
   e.addEventListener("pointerdown", () => select(T.id), true);
-  q(".vid").onclick = ev => {
-    if (ev.target.closest(".ctl")) return;
-    if (bigMode() && !bigTiles().includes(T.id)) spotlight(T.id);
-    else if (T.file) q(".play").click();
-  };
+  // Clicking the picture selects the tile (and in the big layouts makes a small tile big); it never pauses.
+  q(".vid").onclick = ev => { if (!ev.target.closest(".ctl") && bigMode() && !bigTiles().includes(T.id)) spotlight(T.id, true); };
   q(".vid").ondblclick = ev => { if (!ev.target.closest(".ctl")) toggleFs(e); };
   enableDrag(e);
   return e;
@@ -742,6 +748,7 @@ function setCount(n) {
     removeTile(T);
   }
   $("count").value = tiles.length;
+  restartSpin();
 }
 
 /* ================= Layout ================= */
@@ -856,11 +863,14 @@ function layout() {
 }
 
 // Makes a tile the big one. From Grid this switches to Spotlight; in Duo the tile that was big stays big as the second one.
-function spotlight(id) {
+// manual: you picked it yourself, which stops spotlight rotation.
+function spotlight(id, manual = false) {
   if (mode === "grid") { mode = "spotlight"; $("layoutSel").value = mode; store.set("vg_mode", mode); }
   if (mode === "duo" && id !== spot) { spot2 = spot; store.set("vg_spot2", spot2); }
   spot = id; store.set("vg_spot", spot);
+  if (spin.mode === "both") soundTo(id);            // the sound follows the spotlight
   layout();
+  if (manual) stopSpin();
 }
 
 /* ---- Spotlight divider ---- */
@@ -938,7 +948,7 @@ function enableDrag(tile) {
       target?.classList.remove("drop-target");
       if (!moved || !target) return;
       const a = tile.dataset.id, b = target.dataset.id;
-      if (bigMode() && (a === spot || b === spot)) return spotlight(a === spot ? b : a);   // into or out of the main big spot
+      if (bigMode() && (a === spot || b === spot)) return spotlight(a === spot ? b : a, true);   // into or out of the main big spot
       if (mode === "duo" && (a === spot2 || b === spot2)) { spot2 = a === spot2 ? b : a; store.set("vg_spot2", spot2); return layout(); }
       const A = tileOf(a), from = tiles.indexOf(A);
       tiles.splice(from, 1);
@@ -953,6 +963,50 @@ function enableDrag(tile) {
 }
 
 /* ================= Rotation ================= */
+
+// Spotlight rotation (as in Cam Grid): every few seconds the spotlight and/or the sound moves to the next tile.
+let spinTimer = null;
+const movesSpot  = () => spin.mode === "spot"  || spin.mode === "both";
+const movesSound = () => spin.mode === "sound" || spin.mode === "both";
+// The next tile after this one that isn't pinned (pinned tiles are left as they are).
+function nextFree(id) {
+  const i = tiles.findIndex(T => T.id === id);
+  for (let k = 1; k < tiles.length; k++) { const T = tiles[(i + k) % tiles.length]; if (!T.pin) return T.id; }
+  return id;
+}
+// Gives one tile the sound and mutes the rest.
+function soundTo(id) {
+  for (const T of tiles) if (T.muted === (T.id === id)) { T.muted = T.id !== id; applyAudio(T); }
+  saveTiles();
+}
+function spinStep() {
+  if (tiles.length < 2) return;
+  if (movesSpot()) { ensureSpot(); if (!tileOf(spot).pin) spotlight(nextFree(spot)); }   // with "both" the sound follows
+  else {
+    const cur = tiles.find(T => !T.muted);
+    if (cur?.pin) return;
+    soundTo(cur ? nextFree(cur.id) : (tiles.find(T => !T.pin) ?? tiles[0]).id);
+  }
+}
+// starting: you just switched it on; "Spotlight + sound" then gives the big tile the sound right away.
+function restartSpin(starting = false) {
+  clearInterval(spinTimer);
+  if (spin.mode === "off" || tiles.length < 2) return;
+  if (movesSpot() && mode === "grid") { mode = "spotlight"; $("layoutSel").value = mode; store.set("vg_mode", mode); layout(); }
+  if (starting && spin.mode === "both") { ensureSpot(); soundTo(spot); }
+  spinTimer = setInterval(spinStep, Math.max(5, spin.sec) * 1000);
+}
+function stopSpin() {
+  if (spin.mode === "off") return;
+  spin.mode = "off"; $("spinSel").value = "off"; store.set("vg_spin", spin);
+  restartSpin();
+}
+$("spinSel").value = spin.mode;
+$("spinSec").value = spin.sec;
+$("spinSel").onchange = e => { spin.mode = e.target.value; store.set("vg_spin", spin); restartSpin(true); };
+$("spinSec").onchange = e => { spin.sec = Math.max(5, parseInt(e.target.value, 10) || 30); e.target.value = spin.sec; store.set("vg_spin", spin); restartSpin(); };
+
+// Video rotation: unpinned tiles move on to another video.
 
 let rotTimer = null;
 function restartRot() {
@@ -1047,7 +1101,9 @@ function notice(title, sub, label, action, ms = 8000) {
 
 $("soloChk").checked = soloSound;
 $("soloChk").onchange = e => { soloSound = e.target.checked; store.set("vg_solo", soloSound); };
-$("muteAll").onclick = () => { for (const T of tiles) { T.muted = true; applyAudio(T); } saveTiles(); };
+const soundAll = on => { if (movesSound()) stopSpin(); for (const T of tiles) { T.muted = !on; applyAudio(T); } saveTiles(); };
+$("muteAll").onclick = () => soundAll(false);
+$("unmuteAll").onclick = () => soundAll(true);
 $("playAll").onclick = () => {
   const vids = tiles.filter(T => T.file).map(T => rt.get(T.id).v), anyPlaying = vids.some(v => !v.paused);
   vids.forEach(v => anyPlaying ? v.pause() : v.play().catch(() => {}));
@@ -1085,7 +1141,8 @@ function selectNext() {
 }
 const HOTKEYS = {
   play:   { label: "Play / pause all", run: () => $("playAll").click() },
-  mute:   { label: "Mute all", run: () => $("muteAll").click() },
+  mute:   { label: "Mute all", run: () => soundAll(false) },
+  unmute: { label: "Unmute all", run: () => soundAll(true) },
   fs:     { label: "Fullscreen the grid", run: () => toggleFs(stage) },
   next:   { label: "Next video (selected tile)", run: () => next(selTile()) },
   prev:   { label: "Previous video (selected tile)", run: () => prev(selTile()) },
@@ -1220,7 +1277,7 @@ applyBg(); bgHint();
 
 function applyCollapsed() { document.body.classList.toggle("collapsed", collapsed); requestAnimationFrame(layout); }
 $("layoutSel").value = mode;
-$("layoutSel").onchange = e => { mode = e.target.value; store.set("vg_mode", mode); layout(); };
+$("layoutSel").onchange = e => { mode = e.target.value; store.set("vg_mode", mode); if (mode === "grid" && movesSpot()) stopSpin(); layout(); };
 $("count").onchange = e => setCount(+e.target.value);
 $("spotPos").value = spotPos;
 $("spotPos").onchange = e => { spotPos = e.target.value; store.set("vg_spotpos", spotPos); layout(); };
@@ -1248,6 +1305,7 @@ render();
 renderSide();
 vg.lib.get().then(setLib).then(() => tiles.forEach(T => { if (T.folder && !T.file) next(T); }));
 restartRot();
+restartSpin();
 checkUpdate(true);
 </script>
 </body>
