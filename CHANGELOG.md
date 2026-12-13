@@ -1,5 +1,10 @@
 # VidGrid changelog
 
+## 1.10.0
+- Background mode: clicking the videos now brings them to the front (still videos only), and clicking another window puts them behind again. The taskbar button does the same. To get the normal window back, move the mouse over the videos and click "Back to normal" in the top right corner (or start VidGrid again).
+- History moved from the side panel into Settings.
+- Needs the new app build.
+
 ## 1.9.0
 - Live cameras in a tile, such as OBS Virtual Camera: open a tile's 📁 menu and pick the camera under 📷. The tile shows the live picture (no sound, nothing to seek or skip), and video rotation leaves it alone. In OBS, choose what the virtual camera shows (Program, Preview in Studio Mode, or one scene) with the ⚙ next to Start Virtual Camera. Pick a folder, "Stop the camera", or click a video in the library to go back to videos.
 - VidGrid may use cameras for the picture only, never the microphone, and only from its own windows.
