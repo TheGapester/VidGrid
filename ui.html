@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-WP6khg5g1Z6ok4OcbLDrus1cZC1g9e8UytZpk1TX1Ko='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-NkePYPnp5+7WVAoDGIyVDB/ZHnIwCgitKV4n46arIH0='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -111,8 +111,9 @@
   .tile.spot .bar .name::before { content:"★ "; color:var(--accent); }
   .bar button, .ctl button { padding:0 5px; font-size:12px; line-height:18px; }
   .bar .fav.is { color:var(--fav); border-color:var(--fav); }
-  .bar .pin.is, .ctl .shuf.is { border-color:var(--accent); }
-  .bar .pin:not(.is), .ctl .shuf:not(.is) { filter:grayscale(1); opacity:.6; }
+  .bar .pin.is, .ctl .order.is { border-color:var(--accent); }
+  .bar .pin:not(.is) { filter:grayscale(1); opacity:.6; }
+  .ctl .order { min-width:34px; }
   .bar .fit { min-width:34px; }
   .bar .fold.none { filter:grayscale(1); opacity:.6; }
   #stage:fullscreen .bar, .tile:fullscreen .bar {
@@ -226,7 +227,7 @@
     </label>
     <label class="row"><span class="dim">Every (seconds)</span><input id="spinSec" type="number" min="5" step="5"></label>
     <p class="hint">Picking a tile yourself stops it. Pinned tiles (📍) are skipped.</p>
-    <label class="row" style="margin-top:10px"><span class="dim" title="Every so often, unpinned tiles move on to another video from their folder (random with 🔀 on, the next one with it off).">Rotate videos</span><input id="rotOn" type="checkbox"></label>
+    <label class="row" style="margin-top:10px"><span class="dim" title="Every so often, unpinned tiles move on to another video, the way each tile's A-Z / 🔀 / ♥🔀 button says.">Rotate videos</span><input id="rotOn" type="checkbox"></label>
     <label class="row"><span class="dim">Swap every (seconds)</span><input id="rotSec" type="number" min="10" step="10"></label>
     <label class="row"><span class="dim" title="Swap in random favorites instead, from any folder. Tiles without a folder take part too.">Favorites only</span><input id="rotFavs" type="checkbox"></label>
     <label class="row"><span class="dim">Swap</span>
@@ -323,7 +324,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.3.0";
+const UI_VERSION = "1.5.1";
 const NEEDS_BRIDGE = 1;
 
 // vg: what the app (preload.js) lets this page do.
@@ -362,7 +363,7 @@ let sel       = store.get("vg_sel", null);
 
 // One entry per tile. hist/hi: that tile's own play history, for ⏮ / ⏭.
 const newTile = () => ({ id: Math.random().toString(36).slice(2, 10), folder: null, file: null, t: 0, loop: false,
-  shuffle: true, pin: false, vol: 100, muted: true, fit: "fit", hist: [], hi: -1, started: 0 });
+  order: "shuffle", pin: false, vol: 100, muted: true, fit: "fit", hist: [], hi: -1, started: 0 });
 let tiles = store.get("vg_tiles", []);
 tiles = (Array.isArray(tiles) ? tiles : []).slice(0, MAX_TILES).map(t => Object.assign(newTile(), t));
 if (!tiles.length) tiles = [newTile(), newTile(), newTile(), newTile()];
@@ -395,7 +396,7 @@ vg.lib.onChanged((dir, list) => {
   if (!lib.folders.includes(dir)) return;
   lists.set(dir, list || []);
   renderLib();
-  for (const T of tiles) if (T.folder === dir && !T.file) next(T);
+  for (const T of tiles) if (T.folder === dir && !T.file) next(T);   // a tile waiting for videos starts
 });
 
 // Dropped on a tile: a folder becomes its folder, a video plays in it. Dropped elsewhere: just added,
@@ -468,11 +469,18 @@ function pickRandom(list, T) {
   const pool = [list.filter(f => !shown.has(f) && !recent.has(f)), list.filter(f => !shown.has(f)), list.filter(f => f !== T.file), list].find(p => p.length);
   return pool[Math.floor(Math.random() * pool.length)];
 }
-// The tile's next new video: random with shuffle on, otherwise the next by name in its folder.
+// Where a tile's next video comes from (🔀 cycles through these): the next by name in its folder,
+// a random one from its folder, or a random favorite from any folder.
+const ORDERS = {
+  name:    { label: "A-Z", title: "By name: ⏭ and move on play the next video in this tile's folder" },
+  shuffle: { label: "🔀",  title: "Shuffle: ⏭ and move on play a random video from this tile's folder" },
+  favs:    { label: "♥🔀", title: "Favorites: ⏭ and move on play a random favorite, from any folder" }
+};
+const sourceOf = T => T.order === "favs" ? favs : (T.folder && lists.get(T.folder)) || [];
 function pickNext(T) {
-  const list = T.folder && lists.get(T.folder);
-  if (!list?.length) return null;
-  return T.shuffle ? pickRandom(list, T) : list[(list.indexOf(T.file) + 1) % list.length];
+  const list = sourceOf(T);
+  if (!list.length) return null;
+  return T.order === "name" ? list[(list.indexOf(T.file) + 1) % list.length] : pickRandom(list, T);
 }
 function restart(T) { const v = rt.get(T.id).v; v.currentTime = 0; v.play().catch(() => {}); }
 function next(T) {
@@ -483,7 +491,7 @@ function next(T) {
 function prev(T) {
   if (T.hi > 0) { T.hi--; return play(T, T.hist[T.hi], false); }
   const list = T.folder && lists.get(T.folder);
-  if (T.shuffle || !list?.length) return T.file && restart(T);
+  if (T.order !== "name" || !list?.length) return T.file && restart(T);
   const i = list.indexOf(T.file), f = list[(i < 0 ? list.length : i) - 1] ?? list[list.length - 1];
   T.hist.unshift(f); T.hi = 0;
   play(T, f, false);
@@ -607,7 +615,7 @@ function makeTile(T) {
         <button class="prev" title="Previous video">⏮</button><button class="play" title="Play / pause"></button><button class="next" title="Next video">⏭</button>
         <input class="seek" type="range" min="0" max="1000" value="0" title="Seek">
         <span class="time"></span>
-        <button class="shuf" title="Shuffle: ⏭ picks a random video (off: the next one by name)">🔀</button>
+        <button class="order"></button>
         <button class="end"></button>
         <button class="snd" title="Sound on/off"></button>
         <input class="vol" type="range" min="0" max="100" step="5" title="Volume">
@@ -625,7 +633,12 @@ function makeTile(T) {
   q(".prev").onclick = () => prev(T);
   q(".next").onclick = () => next(T);
   q(".play").onclick = () => v.paused ? v.play().catch(() => {}) : v.pause();
-  q(".shuf").onclick = () => { T.shuffle = !T.shuffle; paint(T); saveTiles(); };
+  q(".order").onclick = () => {
+    const keys = Object.keys(ORDERS);
+    T.order = keys[(keys.indexOf(T.order) + 1) % keys.length];
+    paint(T); saveTiles();
+    if (!T.file) next(T);                              // an empty tile starts as soon as it has something to play
+  };
   q(".end").onclick = () => { T.loop = !T.loop; v.loop = T.loop; paint(T); saveTiles(); };
   q(".snd").onclick = () => { if (movesSound()) stopSpin(); setSound(T, T.muted); };
   q(".vol").oninput = ev => { T.vol = +ev.target.value; v.volume = T.vol / 100; saveTiles(); };
@@ -670,7 +683,9 @@ function paint(T) {
   e.classList.toggle("empty", !T.file);
   q(".play").textContent = v.paused ? "▶" : "⏸";
   e.classList.toggle("paused", !!T.file && v.paused);
-  q(".shuf").classList.toggle("is", T.shuffle);
+  q(".order").textContent = ORDERS[T.order].label;
+  q(".order").title = ORDERS[T.order].title + "\nClick to change";
+  q(".order").classList.toggle("is", T.order === "favs");
   q(".end").textContent = T.loop ? "🔁" : "⤵";
   q(".end").title = T.loop ? "Loop: plays this video again when it ends. Click to move on instead." : "Move on: the next video starts when this one ends. Click to loop instead.";
   q(".snd").textContent = T.muted ? "🔇" : "🔊";
@@ -981,12 +996,30 @@ function soundTo(id) {
 }
 function spinStep() {
   if (tiles.length < 2) return;
-  if (movesSpot()) { ensureSpot(); if (!tileOf(spot).pin) spotlight(nextFree(spot)); }   // with "both" the sound follows
+  if (movesSpot() && mode === "duo") spinDuo();
+  else if (movesSpot()) { ensureSpot(); if (!tileOf(spot).pin) spotlight(nextFree(spot)); }   // with "both" the sound follows
   else {
     const cur = tiles.find(T => !T.muted);
     if (cur?.pin) return;
     soundTo(cur ? nextFree(cur.id) : (tiles.find(T => !T.pin) ?? tiles[0]).id);
   }
+}
+// Duo: both big tiles move on to the next two small tiles (1+2 → 3+4 → 5+6 …). A big tile never moves into
+// the other big spot, and a pinned big tile stays. With only one small tile free, the two spots take turns.
+let duoTurn = 0;
+function spinDuo() {
+  ensureSpot();
+  // Count on from the second big tile, or from the first one if the second is pinned and staying.
+  const big = [spot, spot2], i = tiles.findIndex(T => T.id === (tileOf(spot2).pin ? spot : spot2));
+  const pick = [...tiles.slice(i + 1), ...tiles.slice(0, i + 1)].filter(T => !T.pin && !big.includes(T.id)).map(T => T.id);
+  let slots = [0, 1].filter(k => !tileOf(big[k]).pin);          // 0 = first big spot, 1 = second
+  if (slots.length > pick.length) slots = slots.length === 2 && pick.length === 1 ? [duoTurn++ % 2] : [];
+  if (!slots.length) return;
+  for (const k of slots) big[k] = pick.shift();
+  [spot, spot2] = big;
+  store.set("vg_spot", spot); store.set("vg_spot2", spot2);
+  if (spin.mode === "both") soundTo(spot);
+  layout();
 }
 // starting: you just switched it on; "Spotlight + sound" then gives the big tile the sound right away.
 function restartSpin(starting = false) {
@@ -1014,7 +1047,7 @@ function restartRot() {
   if (rot.on) rotTimer = setInterval(rotate, Math.max(10, rot.sec) * 1000);
 }
 function rotate() {
-  const can = tiles.filter(T => !T.pin && (rot.favs ? favs.length : lists.get(T.folder)?.length));
+  const can = tiles.filter(T => !T.pin && (rot.favs ? favs : sourceOf(T)).length);
   for (const T of rot.all ? can : can.sort((a, b) => a.started - b.started).slice(0, 1))
     play(T, rot.favs ? pickRandom(favs, T) : pickNext(T));
 }
@@ -1303,7 +1336,7 @@ addEventListener("beforeunload", saveTiles);
 applyCollapsed();
 render();
 renderSide();
-vg.lib.get().then(setLib).then(() => tiles.forEach(T => { if (T.folder && !T.file) next(T); }));
+vg.lib.get().then(setLib).then(() => tiles.forEach(T => { if (!T.file) next(T); }));
 restartRot();
 restartSpin();
 checkUpdate(true);
