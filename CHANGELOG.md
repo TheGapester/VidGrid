@@ -1,5 +1,14 @@
 # VidGrid changelog
 
+## 1.5.1
+- Duo spotlight rotation never moves a big tile into the other big spot: the new big tiles always come from the small ones. (Before, with pins or only three tiles, the two big tiles could swap or one could take the other's place.) With just one small tile free, the two big spots take turns giving way to it.
+
+## 1.5.0
+- Spotlight rotation in Duo spotlight now moves both big tiles at once, to the next two tiles (1+2, then 3+4, then 5+6…). A pinned big tile stays where it is while the other one moves on.
+
+## 1.4.0
+- The 🔀 button on each tile now has three choices: A-Z (next video by name in the tile's folder), 🔀 (random video from its folder) and ♥🔀 (random favorite from any folder). With ♥🔀, ⏭, "move on" and video rotation all pick from your favorites, even on a tile without a folder.
+
 ## 1.3.0
 - Spotlight rotation, as in Cam Grid: under Rotate, move the spotlight, the sound, or both to the next tile every N seconds. Pinned tiles are skipped, and picking a tile yourself (★, clicking a small tile, dragging, or a tile's sound button for sound rotation) stops it.
 
