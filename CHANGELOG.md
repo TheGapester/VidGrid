@@ -1,5 +1,10 @@
 # VidGrid changelog
 
+## 1.9.0
+- Live cameras in a tile, such as OBS Virtual Camera: open a tile's 📁 menu and pick the camera under 📷. The tile shows the live picture (no sound, nothing to seek or skip), and video rotation leaves it alone. In OBS, choose what the virtual camera shows (Program, Preview in Studio Mode, or one scene) with the ⚙ next to Start Virtual Camera. Pick a folder, "Stop the camera", or click a video in the library to go back to videos.
+- VidGrid may use cameras for the picture only, never the microphone, and only from its own windows.
+- Needs the new app build.
+
 ## 1.8.0
 - Background mode (🖼 under Layout, or a hotkey): the videos fill the screen VidGrid is on, edge to edge, behind your other windows, which you can use as normal (clicks pass through the videos). Sound, rotation and everything else keep going. Click VidGrid on the taskbar to come back to the normal window, where everything carries on where it was.
 - Needs the new app build.
