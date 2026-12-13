@@ -1,5 +1,12 @@
 # VidGrid changelog
 
+## 1.11.0
+- One hotkey for sound: "Mute / unmute all" mutes every tile if any has sound, and unmutes them all if none do (the separate "Unmute all" hotkey is gone; both buttons stay in the side panel).
+- The Background mode hotkey turns background mode on and off. To turn it off, click the videos first (so VidGrid has the keyboard), then press it.
+
+## 1.10.1
+- History in Settings is now a section you open and close (closed at first; it remembers), at the very bottom of the Settings window.
+
 ## 1.10.0
 - Background mode: clicking the videos now brings them to the front (still videos only), and clicking another window puts them behind again. The taskbar button does the same. To get the normal window back, move the mouse over the videos and click "Back to normal" in the top right corner (or start VidGrid again).
 - History moved from the side panel into Settings.
