@@ -1,8 +1,12 @@
 # VidGrid for Android changelog
 
+## 1.0.3
+- A video that stops while playing carries on from the same spot instead of skipping to another one.
+- Reading from a network share recovers by itself: a failed read reopens the file (reconnecting if needed) and tries again, and so does opening a video right after the tablet wakes up. Tiles starting together sign in to the share once.
+- Clearer reasons when a video can't play, with the player's own error in the log; the log also notes each time a video pauses to buffer, and why (data late, or the tablet decoding too slowly).
+
 ## 1.0.2
-- Videos on network shares no longer pause to buffer: VidGrid now reads several pieces ahead at once (about 3× faster over Wi-Fi), so high-bitrate MKVs keep up.
-- If a share is still too slow for a video, the log (Settings) says so.
+- Videos on network shares load about 3× faster over Wi-Fi: VidGrid now reads several pieces ahead at once.
 
 ## 1.0.1
 - Up to 6 tiles (was 9): tablets can only decode a few videos at once. If more were open, the extra tiles are closed when VidGrid starts.
