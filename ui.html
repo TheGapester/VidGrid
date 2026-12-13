@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-Kk8JsEJGu8AMBFAwHPudP5tsYXBsvx6IDZXizBNdBZk='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-X6GrbMIvJFyAykMWq8lFtKNntQdut+nqXCrAZnGkYdk='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -125,7 +125,7 @@
   .msg { position:absolute; inset:0; z-index:1; display:none; align-items:center; justify-content:center; text-align:center;
     padding:12px 16px 40px; color:var(--dim); font-size:13px; pointer-events:none; }
   .msg.show { display:flex; }
-  body.spotlight .tile:not(.spot) .vid { cursor:pointer; }
+  body.big .tile:not(.spot) .vid { cursor:pointer; }
 
   /* Player controls: shown while the pointer is over the tile, or when it's paused */
   .ctl { position:absolute; left:0; right:0; bottom:0; z-index:2; display:flex; align-items:center; gap:4px;
@@ -198,7 +198,7 @@
   <section>
     <h2>Layout</h2>
     <div class="row">
-      <select id="layoutSel"><option value="grid">Grid</option><option value="spotlight">Spotlight</option></select>
+      <select id="layoutSel"><option value="grid">Grid</option><option value="spotlight">Spotlight</option><option value="duo">Duo spotlight</option><option value="mosaic">Mosaic</option></select>
     </div>
     <label class="row"><span class="dim">Tiles</span>
       <select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select>
@@ -315,7 +315,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.0.0";
+const UI_VERSION = "1.1.0";
 const NEEDS_BRIDGE = 1;
 
 // vg: what the app (preload.js) lets this page do.
@@ -336,7 +336,8 @@ const urlOf = p => "vid://f/" + encodeURIComponent(p);
 const isPath = p => typeof p === "string" && p.length > 0;
 $("verLabel").textContent = "v" + UI_VERSION;
 
-let mode      = store.get("vg_mode", "grid") === "spotlight" ? "spotlight" : "grid";
+const MODES = ["grid", "spotlight", "duo", "mosaic"];
+let mode      = MODES.includes(store.get("vg_mode")) ? store.get("vg_mode") : "grid";
 let cols      = store.get("vg_cols", "auto");
 let spotPos   = store.get("vg_spotpos", "auto");
 let stripFrac = store.get("vg_strip", STRIP_DEFAULT);
@@ -346,7 +347,8 @@ let pauseMin  = store.get("vg_pausemin", true);
 let rot       = Object.assign({ on: false, sec: 120, favs: false, all: false }, store.get("vg_rot", {}));
 let favs      = store.get("vg_favs", []).filter(isPath);
 let hist      = store.get("vg_hist", []).filter(h => isPath(h?.file));     // [{file, tile, start, end}] newest first
-let spot      = store.get("vg_spot", null);
+let spot      = store.get("vg_spot", null);    // the big tile (the featured one in Mosaic)
+let spot2     = store.get("vg_spot2", null);   // Duo spotlight: the second big tile
 let sel       = store.get("vg_sel", null);
 
 // One entry per tile. hist/hi: that tile's own play history, for ⏮ / ⏭.
@@ -635,7 +637,7 @@ function makeTile(T) {
   e.addEventListener("pointerdown", () => select(T.id), true);
   q(".vid").onclick = ev => {
     if (ev.target.closest(".ctl")) return;
-    if (mode === "spotlight" && spot !== T.id) spotlight(T.id);
+    if (bigMode() && !bigTiles().includes(T.id)) spotlight(T.id);
     else if (T.file) q(".play").click();
   };
   q(".vid").ondblclick = ev => { if (!ev.target.closest(".ctl")) toggleFs(e); };
@@ -671,7 +673,7 @@ function paint(T) {
   q(".vol").disabled = T.muted;
   e.classList.toggle("loud", !T.muted);
   e.classList.toggle("sel", T.id === sel);
-  e.classList.toggle("spot", mode === "spotlight" && T.id === spot);
+  e.classList.toggle("spot", bigMode() && bigTiles().includes(T.id));
 }
 const paintAll = () => tiles.forEach(paint);
 
@@ -784,20 +786,59 @@ function place(e, slot, fs) {
 }
 const elOf = id => rt.get(id)?.el;
 
+// Every layout except Grid has big tile(s): the spotlight (two in Duo; the featured tile in Mosaic).
+const bigMode  = () => mode !== "grid";
+const bigTiles = () => mode === "duo" ? [spot, spot2] : [spot];
+function ensureSpot() {
+  if (!tileOf(spot)) spot = tiles[0]?.id ?? null;
+  if (mode === "duo" && (!tileOf(spot2) || spot2 === spot)) spot2 = tiles.find(T => T.id !== spot)?.id ?? null;
+}
+
+// Mosaic: the featured tile covers a 2×2 block at the top left; the rest fill single cells around it.
+function mosaicSlots(area, n, fill, gap) {
+  const cells = n + 3;
+  let best = null;
+  for (let c = 2; c <= cells; c++) {
+    const r = Math.max(2, Math.ceil(cells / c));
+    let cw, ch, score;
+    if (fill) {
+      cw = (area.w - (c - 1) * gap) / c; ch = (area.h - (r - 1) * gap) / r;
+      score = -Math.abs(Math.log(cw / ch / ASPECT)) - (c * r - cells) * 0.15;
+    } else {
+      const vw = Math.max(0, Math.min((area.w - (c - 1) * gap) / c - BORDER, ((area.h - (r - 1) * gap) / r - BAR - BORDER) * ASPECT));
+      cw = vw + BORDER; ch = vw / ASPECT + BAR + BORDER; score = vw;
+    }
+    if (!best || score > best.score + 1e-6) best = { c, r, cw, ch, score };
+  }
+  const { c, r, cw, ch } = best;
+  const x0 = area.x + (area.w - (c * cw + (c - 1) * gap)) / 2, y0 = area.y + (area.h - (r * ch + (r - 1) * gap)) / 2;
+  const cell = (col, row, span = 1) => ({ x: x0 + col * (cw + gap), y: y0 + row * (ch + gap), w: span * cw + (span - 1) * gap, h: span * ch + (span - 1) * gap });
+  const rects = [cell(0, 0, 2)];
+  for (let row = 0; row < r && rects.length < n; row++)
+    for (let col = 0; col < c && rects.length < n; col++)
+      if (row >= 2 || col >= 2) rects.push(cell(col, row));
+  return rects;
+}
+
 function layout() {
   const n = tiles.length;
   $("count").value = n;
-  document.body.classList.toggle("spotlight", mode === "spotlight");
+  document.body.classList.toggle("big", bigMode());
   $("colsWrap").style.display = mode === "grid" ? "" : "none";
-  $("posWrap").style.display = mode === "spotlight" ? "" : "none";
-  if (!tileOf(spot)) spot = tiles[0]?.id ?? null;
+  $("posWrap").style.display = mode === "spotlight" || mode === "duo" ? "" : "none";
+  ensureSpot();
   paintAll();
   if (document.fullscreenElement?.classList.contains("tile")) return hideDivider();
   const fs = document.fullscreenElement === stage, gap = fs ? 0 : GAP, pad = fs ? 0 : PAD;
   const area = { x: pad, y: pad, w: stage.clientWidth - pad * 2, h: stage.clientHeight - pad * 2 };
-  if (mode === "spotlight" && n > 1) {
-    // The big tile on one side, a strip of small tiles on the other.
-    const others = tiles.filter(T => T.id !== spot);
+  const bigs = bigTiles();
+  if (mode === "mosaic" && n > 1) {
+    hideDivider();
+    const order = [spot, ...tiles.map(T => T.id).filter(id => id !== spot)];
+    mosaicSlots(area, n, fs, gap).forEach((s, i) => place(elOf(order[i]), s, fs));
+  } else if (bigMode() && n > bigs.length) {
+    // Spotlight / Duo: the big tile(s) on one side, a strip of small tiles on the other.
+    const others = tiles.filter(T => !bigs.includes(T.id));
     const pos = spotPos !== "auto" ? spotPos : area.w / area.h >= 1.3 ? "right" : "bottom";
     const side = pos === "right" || pos === "left";
     const sz = Math.round((side ? area.w : area.h) * stripFrac), rest = (side ? area.w : area.h) - sz - gap;
@@ -805,7 +846,7 @@ function layout() {
                        : { x: area.x, y: pos === "bottom" ? area.y + area.h - sz : area.y, w: area.w, h: sz };
     const big = side ? { x: pos === "right" ? area.x : area.x + sz + gap, y: area.y, w: rest, h: area.h }
                      : { x: area.x, y: pos === "bottom" ? area.y : area.y + sz + gap, w: area.w, h: rest };
-    place(elOf(spot), gridSlots(big, 1, fs, gap)[0], fs);
+    gridSlots(big, bigs.length, fs, gap).forEach((s, i) => place(elOf(bigs[i]), s, fs));
     gridSlots(strip, others.length, fs, gap).forEach((s, i) => place(elOf(others[i].id), s, fs));
     placeDivider(pos, { right: strip.x - gap / 2, left: strip.x + sz + gap / 2, bottom: strip.y - gap / 2, top: strip.y + sz + gap / 2 }[pos], area);
   } else {
@@ -814,8 +855,10 @@ function layout() {
   }
 }
 
+// Makes a tile the big one. From Grid this switches to Spotlight; in Duo the tile that was big stays big as the second one.
 function spotlight(id) {
-  if (mode !== "spotlight") { mode = "spotlight"; $("layoutSel").value = mode; store.set("vg_mode", mode); }
+  if (mode === "grid") { mode = "spotlight"; $("layoutSel").value = mode; store.set("vg_mode", mode); }
+  if (mode === "duo" && id !== spot) { spot2 = spot; store.set("vg_spot2", spot2); }
   spot = id; store.set("vg_spot", spot);
   layout();
 }
@@ -895,7 +938,8 @@ function enableDrag(tile) {
       target?.classList.remove("drop-target");
       if (!moved || !target) return;
       const a = tile.dataset.id, b = target.dataset.id;
-      if (mode === "spotlight" && (a === spot || b === spot)) return spotlight(a === spot ? b : a);
+      if (bigMode() && (a === spot || b === spot)) return spotlight(a === spot ? b : a);   // into or out of the main big spot
+      if (mode === "duo" && (a === spot2 || b === spot2)) { spot2 = a === spot2 ? b : a; store.set("vg_spot2", spot2); return layout(); }
       const A = tileOf(a), from = tiles.indexOf(A);
       tiles.splice(from, 1);
       const to = tiles.indexOf(tileOf(b));
@@ -1037,7 +1081,7 @@ const selTile = () => tileOf(sel) || tiles[0];
 function selectNext() {
   const T = tiles[(tiles.indexOf(selTile()) + 1) % tiles.length];
   select(T.id);
-  if (mode === "spotlight") spotlight(T.id);
+  if (bigMode()) spotlight(T.id);
 }
 const HOTKEYS = {
   play:   { label: "Play / pause all", run: () => $("playAll").click() },
