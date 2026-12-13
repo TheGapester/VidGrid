@@ -1,5 +1,15 @@
 # VidGrid changelog
 
+## 1.8.0
+- Background mode (🖼 under Layout, or a hotkey): the videos fill the screen VidGrid is on, edge to edge, behind your other windows, which you can use as normal (clicks pass through the videos). Sound, rotation and everything else keep going. Click VidGrid on the taskbar to come back to the normal window, where everything carries on where it was.
+- Needs the new app build.
+
+## 1.7.0
+- When a single tile is fullscreen (in the main window or a pop-out window), ← and → jump back and forward 5 seconds.
+
+## 1.6.1
+- Hovering a video in the side panel no longer shows a tooltip with its file location (it covered the preview).
+
 ## 1.6.0
 - No repeats: with 🔀 or ♥🔀, a tile plays every video in its folder (or every favorite) once before any comes round again, and never the same one twice in a row. Video rotation follows the same rule.
 - Playback speed for each tile, from 0.5× to 2×, in the tile's controls. It's remembered.
