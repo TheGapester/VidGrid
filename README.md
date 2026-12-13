@@ -2,7 +2,7 @@
 
 Play up to nine of your own videos at once, in one window on Windows.
 
-**[Download VidGrid 1.9.0](https://github.com/TheGapester/VidGrid/releases/download/v1.9.0/VidGrid-Setup-1.9.0.exe)** · [all releases](https://github.com/TheGapester/VidGrid/releases)
+**[Download VidGrid 1.10.0](https://github.com/TheGapester/VidGrid/releases/download/v1.10.0/VidGrid-Setup-1.10.0.exe)** · [all releases](https://github.com/TheGapester/VidGrid/releases)
 
 Windows 10 or 11, 64-bit.
 
