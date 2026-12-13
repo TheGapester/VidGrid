@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-JMz9qYm/YbSiQ4G66jW8wrXLTyhdVzE1GqDmnUGMzwc='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-IanVB9RIr+lN6Q08bqBvX7WE9Qho5nn4dNrvD+41PHM='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -142,6 +142,10 @@
   @container (max-width:360px) { .ctl .time, .ctl .vol { display:none; } }
   @container (max-width:300px) { .bar .fit, .bar .star, .ctl .rate { display:none; } }
 
+  /* Background mode: only the videos, edge to edge (this window takes no clicks) */
+  body.bg #side, body.bg #openSide, body.bg .bar, body.bg .ctl, body.bg .msg, body.bg #divider, body.bg #toasts { display:none !important; }
+  body.bg .tile { border:0; border-radius:0; }
+
   /* A tile popped out into its own window fills it */
   body.popwin { background:#000; }
   .tile.popped { position:fixed; inset:0; border:0; border-radius:0; transition:none; }
@@ -231,6 +235,7 @@
       <button id="muteAll" title="Turn the sound off on every tile">🔇 Mute all</button>
       <button id="unmuteAll" title="Turn the sound on for every tile">🔊 Unmute all</button>
     </div>
+    <div class="row"><button id="bgBtn" style="width:100%" title="The videos fill the screen behind your other windows, which you can use as normal. Click VidGrid on the taskbar to come back.">🖼 Background mode</button></div>
   </section>
 
   <section>
@@ -338,8 +343,8 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.6.0";
-const NEEDS_BRIDGE = 2;
+const UI_VERSION = "1.8.0";
+const NEEDS_BRIDGE = 3;
 
 // vg: what the app (preload.js) lets this page do.
 const log = m => vg.log(m);
@@ -358,6 +363,10 @@ const baseName = p => p.split(/[\\/]/).pop();
 const urlOf = p => "vid://f/" + encodeURIComponent(p);
 const isPath = p => typeof p === "string" && p.length > 0;
 $("verLabel").textContent = "v" + UI_VERSION;
+// This page runs in the background-mode window (see main.js): videos only, no clicks.
+const BG = location.search === "?bg";
+document.body.classList.toggle("bg", BG);
+if (BG) document.title = "VidGrid (background)";   // its taskbar button
 
 const MODES = ["grid", "spotlight", "duo", "mosaic"];
 let mode      = MODES.includes(store.get("vg_mode")) ? store.get("vg_mode") : "grid";
@@ -438,7 +447,6 @@ const shownFiles = () => new Set(tiles.map(T => T.file));
 function fileItem(f, onRemove) {
   const item = el("div", "item" + (shownFiles().has(f) ? " ingrid" : ""));
   const n = el("span", "n", baseName(f));
-  n.title = f + "\nClick to play in the selected tile";
   n.onclick = () => { hidePreview(); playIn(f); };
   n.onmouseenter = () => showPreview(f, item);
   n.onmouseleave = hidePreview;
@@ -995,7 +1003,7 @@ function layout() {
   ensureSpot();
   paintAll();
   if (document.fullscreenElement?.classList.contains("tile")) return hideDivider();
-  const fs = document.fullscreenElement === stage, gap = fs ? 0 : GAP, pad = fs ? 0 : PAD;
+  const fs = document.fullscreenElement === stage || BG, gap = fs ? 0 : GAP, pad = fs ? 0 : PAD;
   const area = { x: pad, y: pad, w: stage.clientWidth - pad * 2, h: stage.clientHeight - pad * 2 };
   const bigs = bigTiles();
   if (mode === "mosaic" && n > 1) {
@@ -1326,9 +1334,11 @@ const HOTKEYS = {
   next:   { label: "Next video (selected tile)", run: () => next(selTile()) },
   prev:   { label: "Previous video (selected tile)", run: () => prev(selTile()) },
   sound:  { label: "Sound on/off (selected tile)", run: () => { const T = selTile(); setSound(T, T.muted); } },
-  select: { label: "Select the next tile", run: selectNext }
+  select: { label: "Select the next tile", run: selectNext },
+  bg:     { label: "Background mode", run: () => goBackground() }
 };
 const RESERVED = ["F12", "Ctrl+Shift+I", "Ctrl+Z"];           // used by the app
+const SEEK_STEP = 5;                                           // seconds ← / → jump in a fullscreen tile
 const keys = Object.fromEntries(Object.entries(store.get("vg_keys", {})).filter(([id, k]) => HOTKEYS[id] && typeof k === "string"));
 let recording = null;                                       // the action waiting for you to press its key
 const keyName = k => (k.ctrlKey ? "Ctrl+" : "") + (k.altKey ? "Alt+" : "") + (k.shiftKey ? "Shift+" : "") +
@@ -1344,8 +1354,9 @@ function renderKeys() {
 }
 function onKey(e) {
   if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
-  if (!recording && e.target.closest("input:not([type=range]):not([type=checkbox]), select")) return;
-  const name = keyName(e);
+  const name = keyName(e), fs = (e.target.ownerDocument || e.target).fullscreenElement;
+  const fsTile = fs?.classList.contains("tile") ? fs : null;   // a single tile in fullscreen (its controls may have focus)
+  if (!recording && !fsTile && e.target.closest("input:not([type=range]):not([type=checkbox]), select")) return;
   if (recording) {
     const id = recording, other = Object.keys(keys).find(a => a !== id && keys[a] === name);
     recording = null; keyHint("");
@@ -1356,6 +1367,12 @@ function onKey(e) {
       else keys[id] = name;
     }
     store.set("vg_keys", keys); renderKeys();
+    e.preventDefault(); e.stopPropagation();
+    return;
+  }
+  if (fsTile && (name === "ArrowLeft" || name === "ArrowRight")) {      // ← / → jump back / forward
+    const v = fsTile.querySelector("video");
+    if (v.duration) v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + (name === "ArrowRight" ? SEEK_STEP : -SEEK_STEP)));
     e.preventDefault(); e.stopPropagation();
     return;
   }
@@ -1487,13 +1504,22 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !settings.
 setInterval(saveTiles, 5000);
 addEventListener("beforeunload", saveTiles);
 
+// Background mode: pop-out windows come back first (only one window runs the grid), then the app takes over.
+async function goBackground() {
+  for (const T of tiles) { const R = rt.get(T.id); if (R.win) { R.win.close(); dock(T); } }
+  if (document.fullscreenElement) await document.exitFullscreen();
+  saveTiles();
+  vg.background();
+}
+$("bgBtn").onclick = goBackground;
+
 applyCollapsed();
 render();
 renderSide();
 vg.lib.get().then(setLib).then(() => tiles.forEach(T => { if (!T.file) next(T); }));
 restartRot();
 restartSpin();
-checkUpdate(true);
+if (!BG) checkUpdate(true);
 </script>
 </body>
 </html>
