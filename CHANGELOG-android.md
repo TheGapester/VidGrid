@@ -1,5 +1,8 @@
 # VidGrid for Android changelog
 
+## 1.1.1
+- A tile with nothing to show yet (such as a live stream waiting for OBS) is plain black instead of a gray screen with a play button.
+
 ## 1.1.0
 - Videos now play in Android's own video player, which reads the file itself as VLC does, instead of the web player, which stalled on MKVs from a network share. More formats and sound tracks play too.
 - Fullscreen (a tile or the whole grid) is handled by VidGrid itself.
