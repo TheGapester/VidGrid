@@ -1,5 +1,8 @@
 # VidGrid for Android changelog
 
+## 1.1.3
+- A live stream address ending in /whip (MediaMTX's address for sending, which OBS uses) is changed to /whep, the one for watching. With /whip the tablet was taken for a second sender and the stream never started.
+
 ## 1.1.2
 - Live streams from the PC (OBS through MediaMTX) connect: VidGrid can now see the tablet's network, which the stream needs to find its way back from the PC.
 - When a stream can't connect, the log says how far it got.
