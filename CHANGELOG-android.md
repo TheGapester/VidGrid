@@ -1,5 +1,9 @@
 # VidGrid for Android changelog
 
+## 1.1.2
+- Live streams from the PC (OBS through MediaMTX) connect: VidGrid can now see the tablet's network, which the stream needs to find its way back from the PC.
+- When a stream can't connect, the log says how far it got.
+
 ## 1.1.1
 - A tile with nothing to show yet (such as a live stream waiting for OBS) is plain black instead of a gray screen with a play button.
 
