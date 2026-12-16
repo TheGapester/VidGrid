@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-MjamT+XkuHt62UtdKli1chnJq9dqR/loXZV+9vSr+g4='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-oD1Z5BAeWbIeSb6p0tsNRSTTzqTSdLfI1u6GwQvIexE='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -134,6 +134,12 @@
   .tile:hover .ctl, .tile.paused .ctl { opacity:1; }
   .tile.empty .ctl { display:none; }
   .ctl .seek { flex:1 1 auto; min-width:30px; height:14px; }
+  /* Picture at the point under the pointer, while hovering the seek bar */
+  .ctl .thumb { position:absolute; bottom:30px; width:160px; display:none; pointer-events:none; overflow:hidden;
+    background:#000; border:1px solid var(--line); border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,.6); }
+  .ctl .thumb.show { display:block; }
+  .ctl .thumb video { position:static; display:block; width:100%; height:auto; aspect-ratio:16/9; object-fit:contain; }   /* not the tile's full-size video rule */
+  .ctl .thumb span { display:block; padding:2px 0; text-align:center; font-size:11px; color:#ddd; font-variant-numeric:tabular-nums; }
   .ctl .time { font-size:11px; color:#ddd; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .ctl .snd.on { color:var(--accent); border-color:var(--accent); }
   .ctl .vol { width:60px; height:14px; }
@@ -149,6 +155,11 @@
     background:rgba(15,15,18,.85); box-shadow:0 6px 20px rgba(0,0,0,.6); }
   body.bg #bgExit { display:block; }
   body.bg.moving #bgExit { opacity:1; }
+
+  /* Mouse still for a while over a tile: its bar, controls and the pointer hide until the mouse moves */
+  .tile.idle .ctl, .tile.idle .bar > * { opacity:0 !important; transition:opacity .4s; }
+  #stage:fullscreen .tile.idle .bar, .tile.idle:fullscreen .bar { opacity:0 !important; }
+  .tile.idle, .tile.idle * { cursor:none !important; }
 
   /* A live camera tile: nothing to seek, skip or hear */
   .tile.live .ctl, .tile.live .fav { display:none; }
@@ -351,7 +362,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.11.0";
+const UI_VERSION = "1.13.0";
 const NEEDS_BRIDGE = 5;
 
 // vg: what the app (preload.js) lets this page do.
@@ -736,7 +747,8 @@ function makeTile(T) {
       <div class="msg"></div>
       <div class="ctl">
         <button class="prev" title="Previous video">⏮</button><button class="play" title="Play / pause"></button><button class="next" title="Next video">⏭</button>
-        <input class="seek" type="range" min="0" max="1000" value="0" title="Seek">
+        <input class="seek" type="range" min="0" max="1000" value="0">
+        <div class="thumb"><video muted preload="auto"></video><span></span></div>
         <span class="time"></span>
         <button class="order"></button>
         <button class="end"></button>
@@ -770,6 +782,23 @@ function makeTile(T) {
   q(".vol").oninput = ev => { T.vol = +ev.target.value; v.volume = T.vol / 100; saveTiles(); };
   const seek = q(".seek"), time = q(".time");
   seek.oninput = () => { if (v.duration) v.currentTime = seek.value / 1000 * v.duration; };
+  // Hovering the seek bar shows the picture at that point: a hidden second copy of what the tile plays (the
+  // original or its converted copy) jumps there. One jump at a time; the latest pointer position wins.
+  const thumb = q(".thumb"), tv = thumb.querySelector("video"), tt = thumb.querySelector("span");
+  let want = null, busy = false;
+  const jump = () => { if (want === null || busy) return; busy = true; tv.currentTime = want; want = null; };
+  tv.onseeked = tv.onerror = () => { busy = false; jump(); };
+  seek.onpointermove = ev => {
+    if (!v.duration || !v.currentSrc) return;
+    const r = seek.getBoundingClientRect(), at = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * v.duration;
+    if (tv.src !== v.currentSrc) { tv.src = v.currentSrc; busy = false; }
+    want = at; jump();
+    tt.textContent = fmtT(at);
+    const cr = q(".ctl").getBoundingClientRect();
+    thumb.style.left = Math.max(4, Math.min(cr.width - 164, ev.clientX - cr.left - 80)) + "px";
+    thumb.classList.add("show");
+  };
+  seek.onpointerleave = () => { thumb.classList.remove("show"); want = null; busy = false; tv.removeAttribute("src"); tv.load(); };
   v.ontimeupdate = () => {
     if (!seek.matches(":active")) seek.value = v.duration ? Math.round(v.currentTime / v.duration * 1000) : 0;
     time.textContent = `${fmtT(v.currentTime)} / ${fmtT(v.duration)}`;
@@ -1433,11 +1462,26 @@ function onKey(e) {
   const id = Object.keys(keys).find(a => keys[a] === name);
   if (id) { HOTKEYS[id].run(); e.preventDefault(); e.stopPropagation(); }
 }
-// Hotkeys and menu closing work in the main window and in every pop-out window.
+// Hotkeys, menu closing and idle hiding work in the main window and in every pop-out window.
 function wireDoc(doc) {
   doc.addEventListener("keydown", onKey, true);
   doc.addEventListener("pointerdown", closeMenu, true);
   doc.addEventListener("keydown", e => { if (e.key === "Escape") menu.hidden = true; });
+  watchIdle(doc);
+}
+// After IDLE_MS without the mouse moving, the tile under the pointer hides its bar, controls and the pointer
+// (not while a menu is open). Any movement or click brings them back.
+const IDLE_MS = 5000;
+function watchIdle(doc) {
+  let timer = null, idle = null;
+  const wake = e => {
+    idle?.classList.remove("idle"); idle = null;
+    clearTimeout(timer);
+    const tile = e.target.closest?.(".tile");
+    if (tile) timer = setTimeout(() => { if (menu.hidden) (idle = tile).classList.add("idle"); }, IDLE_MS);
+  };
+  doc.addEventListener("mousemove", wake);
+  doc.addEventListener("pointerdown", wake, true);
 }
 wireDoc(document);
 renderKeys();
