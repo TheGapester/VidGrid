@@ -1,5 +1,11 @@
 # VidGrid changelog
 
+## 1.13.0
+- When the mouse rests over a tile for 5 seconds, that tile hides its bar, controls and the mouse pointer. Moving the mouse brings them back. (In the normal grid the bar's strip stays so the videos don't change size; in fullscreen the bar disappears completely.)
+
+## 1.12.0
+- Hovering a tile's seek bar shows a small picture of the video at that point, with its time.
+
 ## 1.11.0
 - One hotkey for sound: "Mute / unmute all" mutes every tile if any has sound, and unmutes them all if none do (the separate "Unmute all" hotkey is gone; both buttons stay in the side panel).
 - The Background mode hotkey turns background mode on and off. To turn it off, click the videos first (so VidGrid has the keyboard), then press it.
