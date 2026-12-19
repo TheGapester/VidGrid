@@ -1,5 +1,8 @@
 # VidGrid changelog
 
+## 1.14.0
+- Block a video: 🚫 on a tile stops that video from ever playing again. The tile moves on to the next video, shuffle, ⏭, "move on" and rotation skip it, and it disappears from the library and favorites. A notice offers Undo right away; later, unblock it under Settings → Blocked videos. The file itself isn't touched.
+
 ## 1.13.0
 - When the mouse rests over a tile for 5 seconds, that tile hides its bar, controls and the mouse pointer. Moving the mouse brings them back. (In the normal grid the bar's strip stays so the videos don't change size; in fullscreen the bar disappears completely.)
 

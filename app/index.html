@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-oD1Z5BAeWbIeSb6p0tsNRSTTzqTSdLfI1u6GwQvIexE='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-dgmjxUZJK4vztwOav2Jzmn81xY6HJAEmyXpQQ84etzs='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -69,8 +69,8 @@
   .modal-box { width:min(860px, 100%); max-height:100%; overflow-y:auto; background:var(--panel);
     border:1px solid var(--line); border-radius:10px; padding:14px 16px 18px; box-shadow:0 20px 60px rgba(0,0,0,.6); }
   .settings-grid .wide { grid-column:1 / -1; }
-  #histBox > summary h2 { display:inline; margin:0; }
-  #histBox[open] > summary { margin-bottom:6px; }
+  .settings-grid details > summary h2 { display:inline; margin:0; }
+  .settings-grid details[open] > summary { margin-bottom:6px; }
   .settings-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:18px 22px; margin-top:12px; }
   #menu { position:fixed; z-index:300; min-width:200px; max-width:360px; max-height:60vh; overflow-y:auto; padding:4px;
     background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.6); }
@@ -162,7 +162,7 @@
   .tile.idle, .tile.idle * { cursor:none !important; }
 
   /* A live camera tile: nothing to seek, skip or hear */
-  .tile.live .ctl, .tile.live .fav { display:none; }
+  .tile.live .ctl, .tile.live .fav, .tile.live .block { display:none; }
 
   /* A tile popped out into its own window fills it */
   body.popwin { background:#000; }
@@ -334,6 +334,13 @@
     <p class="hint" id="bgHint"></p>
   </section>
   <section class="wide">
+    <details id="blockBox">
+      <summary title="Show or hide"><h2>Blocked videos</h2></summary>
+      <div id="blockList" class="list"></div>
+      <p class="hint">Blocked videos never play: shuffle, ⏭, move on and rotation skip them, and they're hidden from the library. Block one with 🚫 on its tile. The files themselves aren't touched.</p>
+    </details>
+  </section>
+  <section class="wide">
     <details id="histBox">
       <summary title="Show or hide"><h2>History</h2></summary>
       <div id="histList" class="list"></div>
@@ -362,7 +369,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.13.0";
+const UI_VERSION = "1.14.0";
 const NEEDS_BRIDGE = 5;
 
 // vg: what the app (preload.js) lets this page do.
@@ -398,6 +405,8 @@ let pauseMin  = store.get("vg_pausemin", true);
 let spin      = Object.assign({ mode: "off", sec: 30 }, store.get("vg_spin", {}));   // spotlight / sound rotation
 let rot       = Object.assign({ on: false, sec: 120, favs: false, all: false }, store.get("vg_rot", {}));
 let favs      = store.get("vg_favs", []).filter(isPath);
+const blocked = new Set(store.get("vg_blocked", []).filter(isPath));   // videos that never play (🚫)
+const allowed = list => list.filter(f => !blocked.has(f));
 let hist      = store.get("vg_hist", []).filter(h => isPath(h?.file));     // [{file, tile, start, end}] newest first
 let spot      = store.get("vg_spot", null);    // the big tile (the featured one in Mosaic)
 let spot2     = store.get("vg_spot2", null);   // Duo spotlight: the second big tile
@@ -513,7 +522,7 @@ function renderLib() {
   const box = $("libList"), q = $("libSearch").value.trim().toLowerCase();
   box.replaceChildren();
   if (q) {
-    const hits = [...lib.folders.flatMap(d => lists.get(d) || []), ...lib.files].filter(f => baseName(f).toLowerCase().includes(q));
+    const hits = allowed([...lib.folders.flatMap(d => lists.get(d) || []), ...lib.files]).filter(f => baseName(f).toLowerCase().includes(q));
     box.append(...hits.slice(0, 200).map(f => fileItem(f)));
     if (!hits.length) box.append(el("span", "hint", "No matches."));
     return;
@@ -525,17 +534,17 @@ function renderLib() {
     const x = el("button", null, "✕");
     x.title = "Remove from the library (the folder stays on your PC)";
     x.onclick = async e => { e.preventDefault(); setLib(await vg.lib.remove(d)); };
-    sum.append(n, el("span", "meta", lists.has(d) ? String(lists.get(d).length) : "…"), x);
+    sum.append(n, el("span", "meta", lists.has(d) ? String(allowed(lists.get(d)).length) : "…"), x);
     det.append(sum);
-    const fill = () => { det.querySelectorAll(".item").forEach(i => i.remove()); if (det.open) det.append(...(lists.get(d) || []).map(f => fileItem(f))); };
+    const fill = () => { det.querySelectorAll(".item").forEach(i => i.remove()); if (det.open) det.append(...allowed(lists.get(d) || []).map(f => fileItem(f))); };
     det.open = openDirs.has(d);
     det.ontoggle = () => { det.open ? openDirs.add(d) : openDirs.delete(d); store.set("vg_opendirs", [...openDirs]); fill(); };
     fill();
     box.append(det);
   }
-  if (lib.files.length) {
+  if (allowed(lib.files).length) {
     box.append(el("div", "lib-head", "Single videos"));
-    box.append(...lib.files.map(f => fileItem(f, async () => setLib(await vg.lib.remove(f)))));
+    box.append(...allowed(lib.files).map(f => fileItem(f, async () => setLib(await vg.lib.remove(f)))));
   }
   if (!lib.folders.length && !lib.files.length) box.append(el("span", "hint", "Nothing added yet."));
 }
@@ -563,7 +572,7 @@ const ORDERS = {
   shuffle: { label: "🔀",  title: "Shuffle: ⏭ and move on play a random video from this tile's folder" },
   favs:    { label: "♥🔀", title: "Favorites: ⏭ and move on play a random favorite, from any folder" }
 };
-const sourceOf = T => T.order === "favs" ? favs : (T.folder && lists.get(T.folder)) || [];
+const sourceOf = T => allowed(T.order === "favs" ? favs : (T.folder && lists.get(T.folder)) || []);
 function pickNext(T) {
   const list = sourceOf(T);
   if (!list.length) return null;
@@ -579,8 +588,8 @@ function next(T) {
 function prev(T) {
   if (T.cam) return;
   if (T.hi > 0) { T.hi--; return play(T, T.hist[T.hi], false); }
-  const list = T.folder && lists.get(T.folder);
-  if (T.order !== "name" || !list?.length) return T.file && restart(T);
+  const list = allowed((T.folder && lists.get(T.folder)) || []);
+  if (T.order !== "name" || !list.length) return T.file && restart(T);
   const i = list.indexOf(T.file), f = list[(i < 0 ? list.length : i) - 1] ?? list[list.length - 1];
   T.hist.unshift(f); T.hi = 0;
   play(T, f, false);
@@ -594,6 +603,7 @@ function playIn(file) { const T = targetTile(); play(T, file); select(T.id); }
 
 function play(T, file, push = true) {
   if (!file) return;
+  if (blocked.has(file)) return notice(`${baseName(file)} is blocked`, "Blocked videos don't play.", "Unblock", () => unblock(file));
   endHist(T);
   if (push) {
     T.hist = [...T.hist.slice(0, T.hi + 1), file].slice(-50);
@@ -614,9 +624,15 @@ function endHist(T) {
 /* ================= Playing ================= */
 
 const prepMsg = new Map();   // file -> "Preparing…" text while the app converts it
+// What an empty tile says, so it's clear why nothing plays.
+function emptyReason(T) {
+  if (T.order === "favs") return favs.length ? "Every favorite is blocked." : "No favorites yet. Add some with ♥, or switch this tile off ♥🔀.";
+  if (T.folder) return lists.get(T.folder)?.length ? "Every video in this folder is blocked (Settings → Blocked videos)." : "This folder has no videos.";
+  return "No video yet. Pick a folder with 📁, click a video in the library, or drop videos here.";
+}
 function setMsg(T, text) {
   const m = rt.get(T.id).el.querySelector(".msg");
-  m.textContent = text || (T.file || T.cam ? "" : T.folder ? "This folder has no videos." : "No video yet. Pick a folder with 📁, click a video in the library, or drop videos here.");
+  m.textContent = text || (T.file || T.cam ? "" : emptyReason(T));
   m.classList.toggle("show", !!m.textContent);
 }
 
@@ -736,6 +752,7 @@ function makeTile(T) {
       <button class="fold">📁</button>
       <button class="pin" title="Pin: rotation leaves this tile alone">📍</button>
       <button class="fav" title="Favorite">♥</button>
+      <button class="block" title="Block this video: it won't play again (unblock it in Settings)">🚫</button>
       <button class="star" title="Put in spotlight">★</button>
       <button class="fit"></button>
       <button class="pop"></button>
@@ -762,6 +779,7 @@ function makeTile(T) {
   q(".fold").onclick = ev => folderMenu(T, ev.currentTarget);
   q(".pin").onclick = () => { T.pin = !T.pin; paint(T); saveTiles(); };
   q(".fav").onclick = () => T.file && toggleFav(T.file);
+  q(".block").onclick = () => block(T.file);
   q(".star").onclick = () => spotlight(T.id, true);
   q(".fit").onclick = () => { T.fit = T.fit === "fit" ? "fill" : "fit"; paint(T); saveTiles(); };
   q(".fs").onclick = () => toggleFs(e);
@@ -832,7 +850,7 @@ function paint(T) {
   q(".fold").title = (T.cam ? "Camera: " + T.camLabel : T.folder ? "Folder: " + T.folder : "No folder") + "\nClick to choose what this tile shows";
   q(".pin").classList.toggle("is", T.pin);
   q(".fav").classList.toggle("is", favs.includes(T.file));
-  q(".fav").disabled = !T.file;
+  q(".fav").disabled = q(".block").disabled = !T.file;
   q(".fit").textContent = T.fit === "fill" ? "Fill" : "Fit";
   q(".fit").title = T.fit === "fill" ? "Filling the tile (edges trimmed). Click to show the whole picture." : "Showing the whole picture. Click to fill the tile.";
   e.classList.toggle("fill", T.fit === "fill");
@@ -1303,6 +1321,41 @@ function toggleFav(file) {
   store.set("vg_favs", favs);
   paintAll(); renderSide();
 }
+// 🚫 Block: the video never plays again until it's unblocked in Settings. Tiles showing it move on (or
+// empty, if there's nothing else to play), it leaves favorites and every tile's ⏮ / ⏭ history.
+function block(file) {
+  if (!file || blocked.has(file)) return;
+  const wasFav = favs.includes(file);
+  blocked.add(file);
+  store.set("vg_blocked", [...blocked]);
+  if (wasFav) { favs = favs.filter(f => f !== file); store.set("vg_favs", favs); }
+  for (const T of tiles) {
+    T.hist = T.hist.filter(f => f !== file);
+    if (T.file !== file) { const i = T.hist.lastIndexOf(T.file); T.hi = i >= 0 ? i : T.hist.length - 1; continue; }
+    T.hi = T.hist.length - 1;
+    if (pickNext(T)) next(T);
+    else { endHist(T); T.file = null; load(T); }
+  }
+  saveTiles(); paintAll(); renderSide();
+  notice(`Blocked ${baseName(file)}`, "It won't play again. Unblock it in Settings.", "Undo", () => unblock(file, wasFav));
+}
+function unblock(file, refav = false) {
+  blocked.delete(file);
+  store.set("vg_blocked", [...blocked]);
+  if (refav && !favs.includes(file)) { favs = [...favs, file]; store.set("vg_favs", favs); }
+  paintAll(); renderSide();
+}
+function renderBlocked() {
+  const rows = [...blocked].map(f => {
+    const item = el("div", "item"), x = el("button", null, "Unblock");
+    x.onclick = () => unblock(f);
+    item.append(el("span", "n", baseName(f)), el("span", "meta", baseName(f.slice(0, Math.max(f.lastIndexOf("/"), f.lastIndexOf("\\"))))), x);
+    return item;
+  });
+  $("blockList").replaceChildren(...(rows.length ? rows : [el("span", "hint", "Nothing blocked.")]));
+  $("blockBox").querySelector("h2").textContent = rows.length ? `Blocked videos (${rows.length})` : "Blocked videos";
+}
+
 function renderFavs() {
   const shown = shownFiles();
   $("favList").replaceChildren(...favs.map(f => {
@@ -1344,7 +1397,7 @@ let sideQueued = false;
 function renderSide() {
   if (sideQueued) return;
   sideQueued = true;
-  requestAnimationFrame(() => { sideQueued = false; renderLib(); renderFavs(); renderHist(); });
+  requestAnimationFrame(() => { sideQueued = false; renderLib(); renderFavs(); renderHist(); renderBlocked(); });
 }
 
 /* ================= Notices ================= */
