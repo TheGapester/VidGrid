@@ -1,0 +1,52 @@
+# Publishes VidGrid when a push to main raises its version (see scripts/plan.mjs):
+#   a new app level (BRIDGE in main.js) builds the Windows installer and releases it as an app update;
+#   a new UI_VERSION publishes the grid page as an over-the-air update.
+# Pushes that change neither (and the Android app's releases) publish nothing.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'main.js', 'preload.js', 'package.json', 'build/**', 'scripts/**', 'CHANGELOG.md', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write              # releases and the published files (app.json, manifest.json, ui.html, README.md, CHANGELOG.md)
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.plan.outputs.app }}
+      page: ${{ steps.plan.outputs.page }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - id: plan
+        run: node scripts/plan.mjs
+
+  app:
+    needs: plan
+    if: needs.plan.outputs.app == 'true'
+    runs-on: windows-latest
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run dist                       # also fetches and checks FFmpeg
+      - run: node scripts/release.mjs           # installer to Releases, then app.json and README.md
+
+  page:
+    needs: [plan, app]
+    if: ${{ !cancelled() && needs.plan.outputs.page == 'true' && needs.plan.result == 'success' && needs.app.result != 'failure' }}
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 22 }
+      - run: node scripts/publish-update.mjs    # ui.html, manifest.json, CHANGELOG.md

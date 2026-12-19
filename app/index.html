@@ -1,0 +1,1632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VidGrid</title>
+<!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-oD1Z5BAeWbIeSb6p0tsNRSTTzqTSdLfI1u6GwQvIexE='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text);
+    font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { display:flex; flex-direction:row; }
+
+  input, select, button { font:inherit; color:var(--text); background:#0f0f12;
+    border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  input[type=number] { width:70px; }
+  input[type=color] { width:48px; height:28px; padding:2px; cursor:pointer; }
+  input[type=range] { padding:0; border:0; background:none; accent-color:var(--accent); cursor:pointer; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  .primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+  .dim { color:var(--dim); }
+
+  /* ---------- Sidebar ---------- */
+  #side { width:280px; flex:0 0 280px; height:100%; overflow-y:auto; background:var(--panel);
+    border-right:1px solid var(--line); padding:10px 12px 16px; display:flex; flex-direction:column; gap:14px; }
+  body.collapsed #side { display:none; }
+  .side-head { display:flex; align-items:center; justify-content:space-between; }
+  .side-head h1 { font-size:15px; margin:0; letter-spacing:.3px; }
+  .side-head .ver { font-size:11px; font-weight:400; color:var(--dim); margin-left:4px; }
+  section h2 { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.8px; color:var(--dim); margin:0 0 6px; }
+  .row { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+  .row > input[type=text], .row > select { flex:1; min-width:0; }
+  .row.split > * { flex:1; }
+  label.row { justify-content:space-between; }
+  .hint { font-size:12px; color:var(--dim); margin:4px 0 0; }
+  #changelog, #logBox { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.4 system-ui, sans-serif; color:var(--dim); max-height:220px; overflow:auto; margin:4px 0 0; }
+
+  /* Lists in the sidebar: library, favorites, history */
+  .list { display:flex; flex-direction:column; gap:3px; max-height:40vh; overflow-y:auto; }
+  .item { display:flex; align-items:center; gap:6px; padding:3px 6px; border:1px solid var(--line);
+    border-radius:6px; background:#0f0f12; font-size:12px; }
+  .item.ingrid { border-color:var(--accent); }
+  .item .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+  .item .n:hover { text-decoration:underline; }
+  .item .meta { color:var(--dim); font-size:11px; white-space:nowrap; }
+  .item button, .lib-folder summary button { padding:0 6px; font-size:12px; line-height:18px; }
+  .lib-folder > summary { display:flex; align-items:center; gap:6px; padding:3px 6px; border:1px solid var(--line);
+    border-radius:6px; background:#0f0f12; font-size:12px; }
+  .lib-folder > summary .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lib-folder[open] > summary { margin-bottom:3px; }
+  .lib-folder .item { margin-left:14px; margin-bottom:3px; }
+  .lib-head { font-size:11px; color:var(--dim); margin:4px 0 2px; }
+
+  /* Collapsible section: click its title to show or hide it */
+  details > summary { list-style:none; cursor:pointer; user-select:none; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary::before { content:"▸"; display:inline-block; color:var(--dim); font-size:11px; width:12px; }
+  details[open] > summary::before { content:"▾"; }
+
+  /* Pop-up window (Settings) and menus */
+  .modal { position:fixed; inset:0; z-index:200; background:rgba(0,0,0,.6); display:flex;
+    align-items:center; justify-content:center; padding:20px; }
+  .modal[hidden] { display:none; }
+  .modal-box { width:min(860px, 100%); max-height:100%; overflow-y:auto; background:var(--panel);
+    border:1px solid var(--line); border-radius:10px; padding:14px 16px 18px; box-shadow:0 20px 60px rgba(0,0,0,.6); }
+  .settings-grid .wide { grid-column:1 / -1; }
+  #histBox > summary h2 { display:inline; margin:0; }
+  #histBox[open] > summary { margin-bottom:6px; }
+  .settings-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:18px 22px; margin-top:12px; }
+  #menu { position:fixed; z-index:300; min-width:200px; max-width:360px; max-height:60vh; overflow-y:auto; padding:4px;
+    background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.6); }
+  #menu[hidden] { display:none; }
+  #menu button { display:block; width:100%; text-align:left; border:0; background:none; padding:5px 8px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #menu button:hover { background:#22222a; }
+  #menu hr { border:0; border-top:1px solid var(--line); margin:4px 0; }
+
+  #openSide { display:none; position:absolute; top:8px; left:8px; z-index:30; }
+  body.collapsed #openSide { display:block; }
+  #stage:fullscreen #openSide { display:none; }
+
+  /* ---------- Stage ---------- */
+  main { flex:1 1 auto; position:relative; min-width:0; height:100%; }
+  #stage { position:absolute; inset:0; overflow:hidden; background:#000; }
+  #grid { position:absolute; inset:0; overflow:hidden; }
+
+  .tile { position:absolute; background:#000; border:1px solid var(--line); border-radius:6px;
+    overflow:hidden; display:flex; flex-direction:column; container-type:inline-size;
+    transition:left .25s, top .25s, width .25s, height .25s; }
+  .tile.loud { border-color:var(--accent); }
+  .tile.dragging { transition:none; z-index:20; opacity:.85; box-shadow:0 8px 30px rgba(0,0,0,.6); }
+  .tile.drop-target { outline:2px dashed var(--accent); outline-offset:-2px; }
+  #stage:fullscreen .tile, .tile:fullscreen { border:0; border-radius:0; }
+  /* A single tile in fullscreen fills the screen at once (no slide animation from its grid size) */
+  .tile:fullscreen { position:fixed !important; left:0 !important; top:0 !important;
+    width:100vw !important; height:100vh !important; transform:none !important; transition:none !important; }
+
+  .bar { display:flex; align-items:center; gap:4px; padding:0 6px; height:24px; flex:0 0 24px;
+    background:#111; font-size:12px; border-bottom:1px solid var(--line); z-index:2;
+    cursor:grab; user-select:none; touch-action:none; }
+  .tile.sel .bar { background:#1c1c22; }
+  .tile.dragging .bar { cursor:grabbing; }
+  .bar .num { flex:0 0 auto; min-width:16px; text-align:center; border-radius:4px; font-size:11px; color:var(--dim); border:1px solid var(--line); }
+  .tile.sel .bar .num { background:var(--accent); border-color:var(--accent); color:#111; }
+  .bar .name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tile.spot .bar .name::before { content:"★ "; color:var(--accent); }
+  .bar button, .ctl button { padding:0 5px; font-size:12px; line-height:18px; }
+  .bar .fav.is { color:var(--fav); border-color:var(--fav); }
+  .bar .pin.is, .ctl .order.is { border-color:var(--accent); }
+  .bar .pin:not(.is) { filter:grayscale(1); opacity:.6; }
+  .ctl .order { min-width:34px; }
+  .bar .fit { min-width:34px; }
+  .bar .fold.none { filter:grayscale(1); opacity:.6; }
+  #stage:fullscreen .bar, .tile:fullscreen .bar {
+    position:absolute; top:0; left:0; right:0; background:rgba(0,0,0,.65); border:0; opacity:0; transition:opacity .2s; }
+  #stage:fullscreen .tile:hover .bar, .tile:fullscreen:hover .bar { opacity:1; }
+
+  .vid { position:relative; flex:1 1 auto; overflow:hidden; background:#000; }
+  .vid video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .tile.fill video { object-fit:cover; }
+  .msg { position:absolute; inset:0; z-index:1; display:none; align-items:center; justify-content:center; text-align:center;
+    padding:12px 16px 40px; color:var(--dim); font-size:13px; pointer-events:none; }
+  .msg.show { display:flex; }
+  body.big .tile:not(.spot) .vid { cursor:pointer; }
+
+  /* Player controls: shown while the pointer is over the tile, or when it's paused */
+  .ctl { position:absolute; left:0; right:0; bottom:0; z-index:2; display:flex; align-items:center; gap:4px;
+    padding:16px 6px 5px; background:linear-gradient(transparent, rgba(0,0,0,.8)); opacity:0; transition:opacity .2s; }
+  .tile:hover .ctl, .tile.paused .ctl { opacity:1; }
+  .tile.empty .ctl { display:none; }
+  .ctl .seek { flex:1 1 auto; min-width:30px; height:14px; }
+  /* Picture at the point under the pointer, while hovering the seek bar */
+  .ctl .thumb { position:absolute; bottom:30px; width:160px; display:none; pointer-events:none; overflow:hidden;
+    background:#000; border:1px solid var(--line); border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,.6); }
+  .ctl .thumb.show { display:block; }
+  .ctl .thumb video { position:static; display:block; width:100%; height:auto; aspect-ratio:16/9; object-fit:contain; }   /* not the tile's full-size video rule */
+  .ctl .thumb span { display:block; padding:2px 0; text-align:center; font-size:11px; color:#ddd; font-variant-numeric:tabular-nums; }
+  .ctl .time { font-size:11px; color:#ddd; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .ctl .snd.on { color:var(--accent); border-color:var(--accent); }
+  .ctl .vol { width:60px; height:14px; }
+  .ctl .vol:disabled { display:none; }
+  .ctl .rate { padding:0 2px; font-size:11px; height:20px; }
+  @container (max-width:360px) { .ctl .time, .ctl .vol { display:none; } }
+  @container (max-width:300px) { .bar .fit, .bar .star, .ctl .rate { display:none; } }
+
+  /* Background mode: only the videos, edge to edge; "Back to normal" shows while the mouse moves */
+  body.bg #side, body.bg #openSide, body.bg .bar, body.bg .ctl, body.bg .msg, body.bg #divider, body.bg #toasts { display:none !important; }
+  body.bg .tile { border:0; border-radius:0; }
+  #bgExit { display:none; position:absolute; top:12px; right:12px; z-index:30; padding:8px 14px; opacity:0; transition:opacity .3s;
+    background:rgba(15,15,18,.85); box-shadow:0 6px 20px rgba(0,0,0,.6); }
+  body.bg #bgExit { display:block; }
+  body.bg.moving #bgExit { opacity:1; }
+
+  /* Mouse still for a while over a tile: its bar, controls and the pointer hide until the mouse moves */
+  .tile.idle .ctl, .tile.idle .bar > * { opacity:0 !important; transition:opacity .4s; }
+  #stage:fullscreen .tile.idle .bar, .tile.idle:fullscreen .bar { opacity:0 !important; }
+  .tile.idle, .tile.idle * { cursor:none !important; }
+
+  /* A live camera tile: nothing to seek, skip or hear */
+  .tile.live .ctl, .tile.live .fav { display:none; }
+
+  /* A tile popped out into its own window fills it */
+  body.popwin { background:#000; }
+  .tile.popped { position:fixed; inset:0; border:0; border-radius:0; transition:none; }
+  .tile.popped .star, .tile.popped .del { display:none; }
+
+  /* Hover preview for videos in the side panel */
+  #preview { position:fixed; z-index:250; width:300px; background:var(--panel); border:1px solid var(--line);
+    border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.6); overflow:hidden; pointer-events:none; }
+  #preview[hidden] { display:none; }
+  #preview video { display:block; width:100%; aspect-ratio:16/9; background:#000; object-fit:contain; }
+  #preview .pn { padding:5px 8px; font-size:12px; overflow-wrap:anywhere; }
+
+  #exitFs { display:none; position:absolute; bottom:10px; right:10px; z-index:30; opacity:0; transition:opacity .2s; }
+  #stage:fullscreen #exitFs { display:block; }
+  #stage:fullscreen:hover #exitFs { opacity:1; }
+
+  /* Spotlight divider: drag to resize the big tile vs. the strip of small ones */
+  #divider { position:absolute; z-index:15; display:none; touch-action:none; }
+  #divider.show { display:block; }
+  #divider.side { cursor:col-resize; }
+  #divider.below { cursor:row-resize; }
+  #divider::after { content:""; position:absolute; border-radius:3px; background:var(--line); transition:background .15s; }
+  #divider.side::after { left:50%; top:50%; width:4px; height:48px; transform:translate(-50%,-50%); }
+  #divider.below::after { left:50%; top:50%; width:48px; height:4px; transform:translate(-50%,-50%); }
+  #divider:hover::after, body.resizing #divider::after { background:var(--accent); }
+  body.resizing .tile { transition:none; }
+  #stage:fullscreen #divider::after { opacity:0; }
+  #stage:fullscreen #divider:hover::after, body.resizing #stage:fullscreen #divider::after { opacity:1; }
+
+  /* Notices */
+  #toasts { position:absolute; top:34px; right:10px; z-index:40; display:flex; flex-direction:column; gap:8px;
+    width:280px; pointer-events:none; }
+  .toast { pointer-events:auto; background:var(--panel); border:1px solid var(--accent); border-radius:8px;
+    box-shadow:0 10px 30px rgba(0,0,0,.6); overflow:hidden; animation:toastIn .25s ease-out; }
+  .toast.out { animation:toastOut .3s ease-in forwards; }
+  @keyframes toastIn { from { transform:translateX(30px); opacity:0; } to { transform:none; opacity:1; } }
+  @keyframes toastOut { to { transform:translateX(30px); opacity:0; } }
+  .toast .body { padding:7px 9px; }
+  .toast .head { display:flex; align-items:center; gap:6px; font-size:13px; }
+  .toast .head b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .toast .sub { color:var(--dim); font-size:11px; margin-top:2px; }
+  .toast .head button { padding:3px 6px; font-size:12px; }
+  .toast .x { border:0; background:none; color:var(--dim); padding:0 2px; }
+</style>
+</head>
+<body>
+
+<aside id="side">
+  <div class="side-head">
+    <h1>VidGrid <span id="verLabel" class="ver"></span></h1>
+    <div class="row" style="margin:0">
+      <button id="settingsBtn" title="Settings">⚙</button>
+      <button id="closeSide" title="Hide this panel">«</button>
+    </div>
+  </div>
+
+  <section>
+    <h2>Library</h2>
+    <div class="row split">
+      <button id="addFolders" title="Add folders of videos (the videos directly inside them, not subfolders)">+ Folders</button>
+      <button id="addFiles" title="Add single videos">+ Videos</button>
+    </div>
+    <div class="row"><input id="libSearch" type="text" placeholder="Search videos" spellcheck="false"></div>
+    <div id="libList" class="list"></div>
+    <p class="hint">Click a video to play it in the selected tile. Drop videos or folders on a tile, or anywhere to add them.</p>
+  </section>
+
+  <section>
+    <h2>Layout</h2>
+    <div class="row">
+      <select id="layoutSel"><option value="grid">Grid</option><option value="spotlight">Spotlight</option><option value="duo">Duo spotlight</option><option value="mosaic">Mosaic</option></select>
+    </div>
+    <label class="row"><span class="dim">Tiles</span>
+      <select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select>
+    </label>
+    <label class="row" id="posWrap"><span class="dim">Small tiles</span>
+      <select id="spotPos"><option value="auto">Auto</option><option value="right">Right</option><option value="left">Left</option><option value="bottom">Bottom</option><option value="top">Top</option></select>
+    </label>
+    <label class="row" id="colsWrap"><span class="dim">Columns</span>
+      <select id="cols"><option value="auto">Auto</option><option>1</option><option>2</option><option>3</option></select>
+    </label>
+    <div class="row split">
+      <button id="fsBtn" title="Fullscreen the grid (Esc to exit)">⛶ Fullscreen</button>
+      <button id="playAll" title="Pause every tile, or play them all if they're all paused">⏯ Play / pause</button>
+    </div>
+    <div class="row split">
+      <button id="muteAll" title="Turn the sound off on every tile">🔇 Mute all</button>
+      <button id="unmuteAll" title="Turn the sound on for every tile">🔊 Unmute all</button>
+    </div>
+    <div class="row"><button id="bgBtn" style="width:100%" title="The videos fill the screen behind your other windows. Click them to bring them to the front; move the mouse over them for Back to normal.">🖼 Background mode</button></div>
+  </section>
+
+  <section>
+    <h2>Rotate</h2>
+    <label class="row"><span class="dim" title="Automatically move the spotlight and/or the sound to the next tile">Spotlight</span>
+      <select id="spinSel"><option value="off">Off</option><option value="spot">Spotlight</option><option value="sound">Sound</option><option value="both">Spotlight + sound</option></select>
+    </label>
+    <label class="row"><span class="dim">Every (seconds)</span><input id="spinSec" type="number" min="5" step="5"></label>
+    <p class="hint">Picking a tile yourself stops it. Pinned tiles (📍) are skipped.</p>
+    <label class="row" style="margin-top:10px"><span class="dim" title="Every so often, unpinned tiles move on to another video, the way each tile's A-Z / 🔀 / ♥🔀 button says.">Rotate videos</span><input id="rotOn" type="checkbox"></label>
+    <label class="row"><span class="dim">Swap every (seconds)</span><input id="rotSec" type="number" min="10" step="10"></label>
+    <label class="row"><span class="dim" title="Swap in random favorites instead, from any folder. Tiles without a folder take part too.">Favorites only</span><input id="rotFavs" type="checkbox"></label>
+    <label class="row"><span class="dim">Swap</span>
+      <select id="rotAll"><option value="0">One tile at a time</option><option value="1">All tiles at once</option></select>
+    </label>
+    <p class="hint">Pinned tiles (📍) are never swapped. "One tile at a time" swaps the tile that has shown its video longest.</p>
+  </section>
+
+  <section>
+    <h2>Favorites</h2>
+    <div id="favList" class="list"></div>
+    <p class="hint" id="favCount"></p>
+  </section>
+</aside>
+
+<!-- Settings window: opened with ⚙ at the top of the side panel -->
+<div id="settings" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="side-head">
+      <h1 id="settingsTitle">Settings</h1>
+      <button class="close" title="Close (Esc)">✕</button>
+    </div>
+    <div class="settings-grid">
+  <section>
+    <h2>Sound</h2>
+    <label class="row"><span class="dim" title="Turning sound on for one tile mutes the others.">One tile with sound at a time</span><input id="soloChk" type="checkbox"></label>
+    <p class="hint">Off: each tile's 🔇 / 🔊 turns only that tile's sound on or off, so several can play sound at once.</p>
+  </section>
+  <section>
+    <h2>Playback</h2>
+    <label class="row"><span class="dim" title="Pauses every video while the window is minimized; they carry on when you bring it back.">Pause while minimized</span><input id="pauseMinChk" type="checkbox"></label>
+  </section>
+  <section>
+    <h2>Converted videos</h2>
+    <label class="row"><span class="dim">Keep up to (GB)</span><input id="cacheGB" type="number" min="1" max="1000"></label>
+    <div class="row split"><button id="cacheClear">Clear converted videos</button></div>
+    <p class="hint" id="cacheHint"></p>
+    <p class="hint">Videos the player can't open directly are converted once and kept here, so they open instantly next time. The oldest are removed first.</p>
+  </section>
+  <section>
+    <h2>Hotkeys</h2>
+    <div id="keyList"></div>
+    <p class="hint" id="keyHint"></p>
+  </section>
+  <section>
+    <h2>Log</h2>
+    <pre id="logBox"></pre>
+    <div class="row split"><button id="logCopy">Copy</button><button id="logClear">Clear</button></div>
+    <p class="hint">What the app has been doing and any errors, kept between restarts.</p>
+  </section>
+  <section>
+    <h2>Updates</h2>
+    <div class="row split">
+      <button id="updCheck">Check now</button>
+      <button id="updApply" class="primary" hidden>Install update</button>
+    </div>
+    <p class="hint" id="updStatus"></p>
+    <details id="newsBox"><summary class="hint">What's new</summary><pre id="changelog"></pre></details>
+  </section>
+  <section>
+    <h2>Background</h2>
+    <label class="row"><span class="dim">Color</span><input id="bgColor" type="color"></label>
+    <div class="row split"><button id="bgPick">Choose image…</button><button id="bgRemove">Remove image</button></div>
+    <label class="row"><span class="dim">Image</span>
+      <select id="bgFit"><option value="cover">Fill</option><option value="contain">Fit</option><option value="tile">Tile</option></select>
+    </label>
+    <input id="bgFile" type="file" accept="image/*" hidden>
+    <p class="hint" id="bgHint"></p>
+  </section>
+  <section class="wide">
+    <details id="histBox">
+      <summary title="Show or hide"><h2>History</h2></summary>
+      <div id="histList" class="list"></div>
+      <div class="row" style="margin-top:6px"><button id="histClear">Clear history</button></div>
+      <p class="hint">What played in which tile, and for how long. Click a video to play it in the selected tile.</p>
+    </details>
+  </section>
+    </div>
+  </div>
+</div>
+
+<div id="menu" hidden></div>
+<div id="preview" hidden><video muted></video><div class="pn"></div></div>
+
+<main>
+  <div id="stage">
+    <button id="openSide" title="Show the side panel">☰</button>
+    <div id="grid"></div>
+    <div id="divider" title="Drag to resize · double-click to reset"></div>
+    <button id="exitFs">✕ Exit fullscreen</button>
+    <button id="bgExit" title="Leave background mode">⤢ Back to normal</button>
+    <div id="toasts"></div>
+  </div>
+</main>
+
+<script>
+// This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
+// for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
+const UI_VERSION = "1.13.0";
+const NEEDS_BRIDGE = 5;
+
+// vg: what the app (preload.js) lets this page do.
+const log = m => vg.log(m);
+addEventListener("error", e => log(`error: ${e.message} (line ${e.lineno})`));
+addEventListener("unhandledrejection", e => log("error: " + (e.reason?.message || e.reason)));
+
+const ASPECT = 16 / 9, GAP = 4, PAD = 4, BAR = 24, BORDER = 2, STRIP_DEFAULT = 0.24, MAX_TILES = 9;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
+};
+const $ = id => document.getElementById(id);
+const grid = $("grid"), stage = $("stage");
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const baseName = p => p.split(/[\\/]/).pop();
+const urlOf = p => "vid://f/" + encodeURIComponent(p);
+const isPath = p => typeof p === "string" && p.length > 0;
+$("verLabel").textContent = "v" + UI_VERSION;
+// This page runs in the background-mode window (see main.js): videos only, no clicks.
+const BG = location.search === "?bg";
+document.body.classList.toggle("bg", BG);
+if (BG) document.title = "VidGrid (background)";   // its taskbar button
+
+const MODES = ["grid", "spotlight", "duo", "mosaic"];
+let mode      = MODES.includes(store.get("vg_mode")) ? store.get("vg_mode") : "grid";
+let cols      = store.get("vg_cols", "auto");
+let spotPos   = store.get("vg_spotpos", "auto");
+let stripFrac = store.get("vg_strip", STRIP_DEFAULT);
+let collapsed = store.get("vg_collapsed", false);
+let soloSound = store.get("vg_solo", false);   // on: turning one tile's sound on mutes the others
+let pauseMin  = store.get("vg_pausemin", true);
+let spin      = Object.assign({ mode: "off", sec: 30 }, store.get("vg_spin", {}));   // spotlight / sound rotation
+let rot       = Object.assign({ on: false, sec: 120, favs: false, all: false }, store.get("vg_rot", {}));
+let favs      = store.get("vg_favs", []).filter(isPath);
+let hist      = store.get("vg_hist", []).filter(h => isPath(h?.file));     // [{file, tile, start, end}] newest first
+let spot      = store.get("vg_spot", null);    // the big tile (the featured one in Mosaic)
+let spot2     = store.get("vg_spot2", null);   // Duo spotlight: the second big tile
+let sel       = store.get("vg_sel", null);
+
+// One entry per tile. hist/hi: that tile's own play history, for ⏮ / ⏭.
+const newTile = () => ({ id: Math.random().toString(36).slice(2, 10), folder: null, file: null, t: 0, loop: false,
+  order: "shuffle", pin: false, vol: 100, muted: true, fit: "fit", rate: 1, hist: [], hi: -1, started: 0, bag: null,
+  cam: null, camLabel: "" });   // cam: a live camera (e.g. OBS Virtual Camera) showing in place of videos
+const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+let tiles = store.get("vg_tiles", []);
+tiles = (Array.isArray(tiles) ? tiles : []).slice(0, MAX_TILES).map(t => Object.assign(newTile(), t));
+if (!tiles.length) tiles = [newTile(), newTile(), newTile(), newTile()];
+const rt = new Map();   // tile id -> what's on screen: { el, v, level, token, win (its own window, when popped out) }
+const tileOf = id => tiles.find(T => T.id === id);
+const inGrid = () => tiles.filter(T => !rt.get(T.id)?.win);   // the tiles shown in the grid (not popped out)
+const saveTiles = () => store.set("vg_tiles", tiles.map(T => {
+  const v = rt.get(T.id)?.v;
+  return { ...T, t: v && T.file && v.currentSrc ? v.currentTime : T.t };
+}));
+const saveHist = () => { hist = hist.slice(0, 100); store.set("vg_hist", hist); };
+
+/* ================= Library ================= */
+
+let lib = { folders: [], files: [] };
+const lists = new Map();             // folder -> its videos (full paths), as the app last listed them
+const openDirs = new Set(store.get("vg_opendirs", []));
+
+async function loadList(dir) {
+  lists.set(dir, (await vg.lib.list(dir)) || []);
+  renderLib();
+}
+function setLib(l) {
+  lib = l;
+  for (const d of [...lists.keys()]) if (!lib.folders.includes(d)) lists.delete(d);
+  for (const T of tiles) if (T.folder && !lib.folders.includes(T.folder)) { T.folder = null; paint(T); }
+  renderLib();
+  return Promise.all(lib.folders.filter(d => !lists.has(d)).map(loadList));
+}
+vg.lib.onChanged((dir, list) => {
+  if (!lib.folders.includes(dir)) return;
+  lists.set(dir, list || []);
+  renderLib();
+  for (const T of tiles) if (T.folder === dir && !T.file) next(T);   // a tile waiting for videos starts
+});
+
+// Dropped on a tile: a folder becomes its folder, a video plays in it. Dropped elsewhere: just added,
+// and the videos fill any empty tiles.
+vg.lib.onDrop(async (r, tileId) => {
+  await setLib(r);
+  const T = tileOf(tileId), { folders, files } = r.added;
+  if (T && folders[0]) setFolder(T, folders[0]);
+  else if (T && files[0]) play(T, files[0]);
+  else files.forEach(f => { const E = tiles.find(x => !x.file); if (E) play(E, f); });
+});
+
+$("addFolders").onclick = async () => setLib(await vg.lib.addFolders());
+$("addFiles").onclick = async () => {
+  const r = await vg.lib.addFiles();
+  await setLib(r);
+  if (r.added.length === 1) return playIn(r.added[0]);
+  r.added.forEach(f => { const E = tiles.find(x => !x.file); if (E) play(E, f); });   // several: fill empty tiles
+};
+$("libSearch").oninput = () => renderLib();
+
+const shownFiles = () => new Set(tiles.map(T => T.file));
+function fileItem(f, onRemove) {
+  const item = el("div", "item" + (shownFiles().has(f) ? " ingrid" : ""));
+  const n = el("span", "n", baseName(f));
+  n.onclick = () => { hidePreview(); playIn(f); };
+  n.onmouseenter = () => showPreview(f, item);
+  n.onmouseleave = hidePreview;
+  item.append(n);
+  if (favs.includes(f)) item.append(el("span", "meta", "♥"));
+  if (onRemove) { const x = el("button", null, "✕"); x.title = "Remove from the library"; x.onclick = onRemove; item.append(x); }
+  return item;
+}
+// Hovering a video in the side panel shows it playing (muted, from a tenth of the way in). Formats the
+// player can't open use their converted copy if there is one; hovering never starts a conversion.
+const pv = $("preview"), pvVid = pv.querySelector("video"), pvName = pv.querySelector(".pn");
+let pvTimer = null, pvFile = null;
+function showPreview(f, anchor) {
+  clearTimeout(pvTimer);
+  pvTimer = setTimeout(() => {
+    pvFile = f;
+    pvName.textContent = baseName(f);
+    pvVid.onloadedmetadata = () => { if (pvVid.duration > 10) pvVid.currentTime = pvVid.duration / 10; };
+    let triedCopy = false;
+    pvVid.onerror = async () => {
+      const copy = !triedCopy && await vg.cached(f);
+      triedCopy = true;
+      if (pvFile !== f) return;
+      if (copy) { pvVid.src = urlOf(copy); pvVid.play().catch(() => {}); }
+      else pvName.textContent = baseName(f) + " (no preview until it has been played once)";
+    };
+    pvVid.src = urlOf(f); pvVid.play().catch(() => {});
+    // Beside the row if there's room (the side panel), otherwise above or below it (History in Settings).
+    pv.hidden = false;                                   // shown first: a hidden element has no size
+    const r = anchor.getBoundingClientRect(), w = pv.offsetWidth, h = pv.offsetHeight, beside = r.right + 8 + w <= innerWidth;
+    pv.style.left = (beside ? r.right + 8 : Math.max(4, Math.min(r.left + 24, innerWidth - w - 4))) + "px";
+    pv.style.top = (beside ? Math.max(4, Math.min(r.top, innerHeight - h - 4))
+                           : r.top - h - 8 >= 4 ? r.top - h - 8 : Math.min(r.bottom + 8, innerHeight - h - 4)) + "px";
+  }, 350);
+}
+function hidePreview() {
+  clearTimeout(pvTimer);
+  pvFile = null; pv.hidden = true;
+  pvVid.onerror = null; pvVid.removeAttribute("src"); pvVid.load();
+}
+$("side").addEventListener("mouseleave", hidePreview);
+
+function renderLib() {
+  const box = $("libList"), q = $("libSearch").value.trim().toLowerCase();
+  box.replaceChildren();
+  if (q) {
+    const hits = [...lib.folders.flatMap(d => lists.get(d) || []), ...lib.files].filter(f => baseName(f).toLowerCase().includes(q));
+    box.append(...hits.slice(0, 200).map(f => fileItem(f)));
+    if (!hits.length) box.append(el("span", "hint", "No matches."));
+    return;
+  }
+  for (const d of lib.folders) {
+    const det = el("details", "lib-folder"), sum = el("summary");
+    const n = el("span", "n", "📁 " + baseName(d));
+    n.title = d;
+    const x = el("button", null, "✕");
+    x.title = "Remove from the library (the folder stays on your PC)";
+    x.onclick = async e => { e.preventDefault(); setLib(await vg.lib.remove(d)); };
+    sum.append(n, el("span", "meta", lists.has(d) ? String(lists.get(d).length) : "…"), x);
+    det.append(sum);
+    const fill = () => { det.querySelectorAll(".item").forEach(i => i.remove()); if (det.open) det.append(...(lists.get(d) || []).map(f => fileItem(f))); };
+    det.open = openDirs.has(d);
+    det.ontoggle = () => { det.open ? openDirs.add(d) : openDirs.delete(d); store.set("vg_opendirs", [...openDirs]); fill(); };
+    fill();
+    box.append(det);
+  }
+  if (lib.files.length) {
+    box.append(el("div", "lib-head", "Single videos"));
+    box.append(...lib.files.map(f => fileItem(f, async () => setLib(await vg.lib.remove(f)))));
+  }
+  if (!lib.folders.length && !lib.files.length) box.append(el("span", "hint", "Nothing added yet."));
+}
+
+/* ================= Picking videos ================= */
+
+// A random video from list that this tile hasn't played yet in this round: every video in the list plays once
+// before any repeats. key names the list (a folder, or favorites); a new list starts a new round.
+// Videos showing in other tiles are avoided when there's a choice.
+function pickRandom(list, T, key) {
+  if (!list.length) return null;
+  if (T.bag?.src !== key) T.bag = { src: key, seen: list.includes(T.file) ? [T.file] : [] };   // what's playing counts
+  const seen = new Set(T.bag.seen);
+  let fresh = list.filter(f => !seen.has(f));
+  if (!fresh.length) { T.bag.seen = []; fresh = list; }           // all played: a new round
+  if (fresh.length > 1) fresh = fresh.filter(f => f !== T.file);  // never the same video twice in a row
+  const shown = shownFiles(), notShown = fresh.filter(f => !shown.has(f));
+  const pool = notShown.length ? notShown : fresh;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+// Where a tile's next video comes from (🔀 cycles through these): the next by name in its folder,
+// a random one from its folder, or a random favorite from any folder.
+const ORDERS = {
+  name:    { label: "A-Z", title: "By name: ⏭ and move on play the next video in this tile's folder" },
+  shuffle: { label: "🔀",  title: "Shuffle: ⏭ and move on play a random video from this tile's folder" },
+  favs:    { label: "♥🔀", title: "Favorites: ⏭ and move on play a random favorite, from any folder" }
+};
+const sourceOf = T => T.order === "favs" ? favs : (T.folder && lists.get(T.folder)) || [];
+function pickNext(T) {
+  const list = sourceOf(T);
+  if (!list.length) return null;
+  return T.order === "name" ? list[(list.indexOf(T.file) + 1) % list.length] : pickRandom(list, T, T.order === "favs" ? "♥" : T.folder);
+}
+function restart(T) { const v = rt.get(T.id).v; v.currentTime = 0; v.play().catch(() => {}); }
+function next(T) {
+  if (T.cam) return;
+  if (T.hi < T.hist.length - 1) { T.hi++; return play(T, T.hist[T.hi], false); }
+  const f = pickNext(T);
+  f ? play(T, f) : T.file && restart(T);       // no folder: nothing new to go to
+}
+function prev(T) {
+  if (T.cam) return;
+  if (T.hi > 0) { T.hi--; return play(T, T.hist[T.hi], false); }
+  const list = T.folder && lists.get(T.folder);
+  if (T.order !== "name" || !list?.length) return T.file && restart(T);
+  const i = list.indexOf(T.file), f = list[(i < 0 ? list.length : i) - 1] ?? list[list.length - 1];
+  T.hist.unshift(f); T.hi = 0;
+  play(T, f, false);
+}
+
+// The tile a click in the library, favorites or history plays in.
+function targetTile() {
+  return tileOf(sel) || tiles.find(T => !T.file) || tileOf(spot) || tiles[0];
+}
+function playIn(file) { const T = targetTile(); play(T, file); select(T.id); }
+
+function play(T, file, push = true) {
+  if (!file) return;
+  endHist(T);
+  if (push) {
+    T.hist = [...T.hist.slice(0, T.hi + 1), file].slice(-50);
+    T.hi = T.hist.length - 1;
+  }
+  T.file = file; T.cam = null; T.started = Date.now();
+  if (T.bag && !T.bag.seen.includes(file)) T.bag.seen.push(file);    // counts as played in this round
+  hist.unshift({ file, tile: T.id, start: Date.now(), end: null });
+  saveHist();
+  load(T);
+  saveTiles(); renderSide();
+}
+function endHist(T) {
+  const h = hist.find(x => x.tile === T.id && !x.end);
+  if (h) { h.end = Date.now(); saveHist(); }
+}
+
+/* ================= Playing ================= */
+
+const prepMsg = new Map();   // file -> "Preparing…" text while the app converts it
+function setMsg(T, text) {
+  const m = rt.get(T.id).el.querySelector(".msg");
+  m.textContent = text || (T.file || T.cam ? "" : T.folder ? "This folder has no videos." : "No video yet. Pick a folder with 📁, click a video in the library, or drop videos here.");
+  m.classList.toggle("show", !!m.textContent);
+}
+
+// Loads the tile's video from the start, or from `at` seconds. Files the player can't open are
+// converted by the app (level 1: remux, level 2: re-encode) and the copy plays instead.
+function load(T, at = 0) {
+  const R = rt.get(T.id), v = R.v;
+  R.token++; R.level = 0; R.resume = at; clearTimeout(R.skip);
+  v.loop = T.loop; v.muted = T.muted; v.volume = T.vol / 100;
+  v.defaultPlaybackRate = v.playbackRate = T.rate;     // kept when the source changes (e.g. to a converted copy)
+  stopCam(R);
+  if (T.file && !T.cam) { v.src = urlOf(T.file); v.play().catch(() => {}); }
+  else { v.removeAttribute("src"); v.load(); }
+  setMsg(T); paint(T);
+  if (T.cam) startCam(T);
+}
+
+/* ---- Live cameras (e.g. OBS Virtual Camera): picture only, never sound ---- */
+async function cameras() {
+  const list = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  let devs = await list();
+  if (devs.length && !devs[0].label) {                 // names only show once camera access has been used
+    try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach(t => t.stop()); } catch {}
+    devs = await list();
+  }
+  return devs;
+}
+async function startCam(T) {
+  const R = rt.get(T.id), token = R.token;
+  try {
+    const devs = await cameras(), dev = devs.find(d => d.deviceId === T.cam) || devs.find(d => d.label === T.camLabel);
+    if (!dev) throw new Error("not connected");
+    T.cam = dev.deviceId;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { deviceId: { exact: dev.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+    if (token !== R.token) return stream.getTracks().forEach(t => t.stop());   // the tile changed meanwhile
+    R.v.srcObject = stream;
+    R.v.play().catch(() => {});
+    setMsg(T);
+  } catch (e) {
+    if (token === R.token) setMsg(T, `${T.camLabel || "The camera"} isn't available (${e.message}). For OBS, click Start Virtual Camera.`);
+  }
+}
+function stopCam(R) {
+  R.v.srcObject?.getTracks().forEach(t => t.stop());
+  R.v.srcObject = null;
+}
+function setCamera(T, dev) {
+  endHist(T);
+  T.cam = dev.deviceId; T.camLabel = dev.label;
+  load(T); saveTiles(); renderSide();
+}
+// A camera that wasn't there (or OBS's camera that wasn't started) is tried again when cameras change.
+navigator.mediaDevices.addEventListener("devicechange", () => {
+  for (const T of tiles) if (T.cam && !rt.get(T.id).v.srcObject) load(T);
+});
+async function failed(T) {
+  const R = rt.get(T.id), file = T.file;
+  if (!file || T.cam) return;
+  if (R.level >= 2) return gaveUp(T, "even the converted copy won't play");
+  const token = ++R.token;
+  prepMsg.set(file, "Preparing this video…");
+  setMsg(T, prepMsg.get(file));
+  const r = await vg.prepare(file, R.level === 0 ? 1 : 2);
+  prepMsg.delete(file);
+  if (token !== R.token) return;                       // the tile moved on meanwhile
+  if (r.error) return gaveUp(T, r.error);
+  R.level = r.encoded ? 2 : 1;
+  setMsg(T);
+  R.v.src = urlOf(r.file); R.v.play().catch(() => {});
+}
+function gaveUp(T, why) {
+  const R = rt.get(T.id), token = R.token;
+  setMsg(T, `Can't play ${baseName(T.file)}: ${why}.`);
+  if (!T.loop) R.skip = setTimeout(() => { if (token === R.token) next(T); }, 4000);   // move on after a moment
+}
+// A file whose picture plays but whose sound the player can't decode (AC3, DTS…) plays silently.
+// A few seconds in, if no sound has been decoded, the app checks it and, if it does have sound,
+// makes a copy with sound that takes over at the same spot.
+const noSound = new Set();   // files checked and found to have no sound at all
+function checkSound(T) {
+  const R = rt.get(T.id), v = R.v, token = R.token, file = T.file;
+  if (T.cam || R.level || noSound.has(file) || R.soundChecked === token) return;
+  R.soundChecked = token;
+  setTimeout(async () => {
+    if (token !== R.token || v.paused || v.webkitAudioDecodedByteCount > 0 || !v.webkitVideoDecodedByteCount) return;
+    const r = await vg.prepare(file, 1, true);
+    if (token !== R.token || r.error) return;
+    if (r.keep) return noSound.add(file);
+    R.level = r.encoded ? 2 : 1; R.resume = v.currentTime;
+    v.src = urlOf(r.file); v.play().catch(() => {});
+  }, 3000);
+}
+vg.onPrepProgress((file, pct) => {
+  if (!prepMsg.has(file)) return;
+  prepMsg.set(file, `Preparing this video… ${pct}%`);
+  for (const T of tiles) if (T.file === file) setMsg(T, prepMsg.get(file));
+});
+
+function setSound(T, on) {
+  if (on && soloSound) for (const o of tiles) if (o !== T && !o.muted) { o.muted = true; applyAudio(o); }
+  T.muted = !on; applyAudio(T); saveTiles();
+}
+function applyAudio(T) { const v = rt.get(T.id).v; v.muted = T.muted; v.volume = T.vol / 100; paint(T); }
+
+const fmtT = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+
+/* ================= Tiles ================= */
+
+function makeTile(T) {
+  const e = el("div", "tile");
+  e.dataset.id = T.id;
+  e.innerHTML = `
+    <div class="bar" title="Drag to reorder">
+      <span class="num"></span><span class="name"></span>
+      <button class="fold">📁</button>
+      <button class="pin" title="Pin: rotation leaves this tile alone">📍</button>
+      <button class="fav" title="Favorite">♥</button>
+      <button class="star" title="Put in spotlight">★</button>
+      <button class="fit"></button>
+      <button class="pop"></button>
+      <button class="fs" title="Fullscreen this tile">⛶</button>
+      <button class="del" title="Remove this tile">✕</button>
+    </div>
+    <div class="vid">
+      <video preload="auto"></video>
+      <div class="msg"></div>
+      <div class="ctl">
+        <button class="prev" title="Previous video">⏮</button><button class="play" title="Play / pause"></button><button class="next" title="Next video">⏭</button>
+        <input class="seek" type="range" min="0" max="1000" value="0">
+        <div class="thumb"><video muted preload="auto"></video><span></span></div>
+        <span class="time"></span>
+        <button class="order"></button>
+        <button class="end"></button>
+        <select class="rate" title="Playback speed">${RATES.map(r => `<option value="${r}">${r}×</option>`).join("")}</select>
+        <button class="snd" title="Sound on/off"></button>
+        <input class="vol" type="range" min="0" max="100" step="5" title="Volume">
+      </div>
+    </div>`;
+  const R = { el: e, v: e.querySelector("video"), level: 0, token: 0 }, v = R.v, q = s => e.querySelector(s);
+  rt.set(T.id, R);
+  q(".fold").onclick = ev => folderMenu(T, ev.currentTarget);
+  q(".pin").onclick = () => { T.pin = !T.pin; paint(T); saveTiles(); };
+  q(".fav").onclick = () => T.file && toggleFav(T.file);
+  q(".star").onclick = () => spotlight(T.id, true);
+  q(".fit").onclick = () => { T.fit = T.fit === "fit" ? "fill" : "fit"; paint(T); saveTiles(); };
+  q(".fs").onclick = () => toggleFs(e);
+  q(".pop").onclick = () => popOut(T);
+  q(".del").onclick = () => closeTiles([T]);
+  q(".prev").onclick = () => prev(T);
+  q(".next").onclick = () => next(T);
+  q(".play").onclick = () => v.paused ? v.play().catch(() => {}) : v.pause();
+  q(".order").onclick = () => {
+    const keys = Object.keys(ORDERS);
+    T.order = keys[(keys.indexOf(T.order) + 1) % keys.length];
+    paint(T); saveTiles();
+    if (!T.file) next(T);                              // an empty tile starts as soon as it has something to play
+  };
+  q(".end").onclick = () => { T.loop = !T.loop; v.loop = T.loop; paint(T); saveTiles(); };
+  q(".snd").onclick = () => { if (movesSound()) stopSpin(); setSound(T, T.muted); };
+  q(".rate").onchange = ev => { T.rate = +ev.target.value; v.defaultPlaybackRate = v.playbackRate = T.rate; saveTiles(); };
+  q(".vol").oninput = ev => { T.vol = +ev.target.value; v.volume = T.vol / 100; saveTiles(); };
+  const seek = q(".seek"), time = q(".time");
+  seek.oninput = () => { if (v.duration) v.currentTime = seek.value / 1000 * v.duration; };
+  // Hovering the seek bar shows the picture at that point: a hidden second copy of what the tile plays (the
+  // original or its converted copy) jumps there. One jump at a time; the latest pointer position wins.
+  const thumb = q(".thumb"), tv = thumb.querySelector("video"), tt = thumb.querySelector("span");
+  let want = null, busy = false;
+  const jump = () => { if (want === null || busy) return; busy = true; tv.currentTime = want; want = null; };
+  tv.onseeked = tv.onerror = () => { busy = false; jump(); };
+  seek.onpointermove = ev => {
+    if (!v.duration || !v.currentSrc) return;
+    const r = seek.getBoundingClientRect(), at = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * v.duration;
+    if (tv.src !== v.currentSrc) { tv.src = v.currentSrc; busy = false; }
+    want = at; jump();
+    tt.textContent = fmtT(at);
+    const cr = q(".ctl").getBoundingClientRect();
+    thumb.style.left = Math.max(4, Math.min(cr.width - 164, ev.clientX - cr.left - 80)) + "px";
+    thumb.classList.add("show");
+  };
+  seek.onpointerleave = () => { thumb.classList.remove("show"); want = null; busy = false; tv.removeAttribute("src"); tv.load(); };
+  v.ontimeupdate = () => {
+    if (!seek.matches(":active")) seek.value = v.duration ? Math.round(v.currentTime / v.duration * 1000) : 0;
+    time.textContent = `${fmtT(v.currentTime)} / ${fmtT(v.duration)}`;
+  };
+  v.onplay = v.onpause = () => paint(T);
+  v.onplaying = () => checkSound(T);
+  v.onended = () => next(T);                           // with loop on the video just starts again instead
+  v.onerror = () => failed(T);
+  v.onloadedmetadata = () => {
+    if (!v.videoWidth) return failed(T);               // sound but no picture: the player can't show it
+    if (R.resume) { v.currentTime = Math.min(R.resume, Math.max(0, v.duration - 1)); R.resume = 0; }
+  };
+  e.addEventListener("pointerdown", () => select(T.id), true);
+  // Clicking the picture selects the tile (and in the big layouts makes a small tile big); it never pauses.
+  q(".vid").onclick = ev => { if (!BG && !ev.target.closest(".ctl") && bigMode() && !bigTiles().includes(T.id)) spotlight(T.id, true); };
+  q(".vid").ondblclick = ev => { if (!BG && !ev.target.closest(".ctl")) toggleFs(e); };   // in background mode a click only brings it forward
+  enableDrag(e);
+  return e;
+}
+
+// Brings the tile's buttons and labels up to date.
+function paint(T) {
+  const R = rt.get(T.id);
+  if (!R) return;
+  const e = R.el, q = s => e.querySelector(s), v = R.v;
+  q(".num").textContent = tiles.indexOf(T) + 1;
+  q(".name").textContent = T.cam ? "📷 " + (T.camLabel || "Camera") : T.file ? baseName(T.file) : "Empty";
+  q(".name").title = T.file || "";
+  q(".fold").classList.toggle("none", !T.folder);
+  q(".fold").textContent = T.cam ? "📷" : "📁";
+  q(".fold").title = (T.cam ? "Camera: " + T.camLabel : T.folder ? "Folder: " + T.folder : "No folder") + "\nClick to choose what this tile shows";
+  q(".pin").classList.toggle("is", T.pin);
+  q(".fav").classList.toggle("is", favs.includes(T.file));
+  q(".fav").disabled = !T.file;
+  q(".fit").textContent = T.fit === "fill" ? "Fill" : "Fit";
+  q(".fit").title = T.fit === "fill" ? "Filling the tile (edges trimmed). Click to show the whole picture." : "Showing the whole picture. Click to fill the tile.";
+  e.classList.toggle("fill", T.fit === "fill");
+  e.classList.toggle("empty", !T.file && !T.cam);
+  e.classList.toggle("live", !!T.cam);
+  q(".play").textContent = v.paused ? "▶" : "⏸";
+  e.classList.toggle("paused", !!T.file && v.paused);
+  q(".order").textContent = ORDERS[T.order].label;
+  q(".order").title = ORDERS[T.order].title + "\nClick to change";
+  q(".order").classList.toggle("is", T.order === "favs");
+  q(".end").textContent = T.loop ? "🔁" : "⤵";
+  q(".end").title = T.loop ? "Loop: plays this video again when it ends. Click to move on instead." : "Move on: the next video starts when this one ends. Click to loop instead.";
+  q(".snd").textContent = T.muted ? "🔇" : "🔊";
+  q(".snd").classList.toggle("on", !T.muted);
+  q(".vol").value = T.vol;
+  q(".rate").value = T.rate;
+  q(".vol").disabled = T.muted;
+  e.classList.toggle("loud", !T.muted);
+  e.classList.toggle("sel", T.id === sel);
+  e.classList.toggle("spot", bigMode() && bigTiles().includes(T.id));
+  q(".pop").textContent = R.win ? "⧈" : "⧉";
+  q(".pop").title = R.win ? "Put back in the grid (or close this window)" : "Open in its own window (e.g. on another screen)";
+  if (R.win) R.win.document.title = T.file ? baseName(T.file) + " · VidGrid" : "VidGrid";
+}
+const paintAll = () => tiles.forEach(paint);
+
+function select(id) {
+  if (sel === id) return;
+  sel = id; store.set("vg_sel", sel); paintAll();
+}
+
+// Source menu: the library's folders, another folder, a live camera, or none.
+async function setFolder(T, dir) {
+  T.folder = dir; T.cam = null; paint(T); saveTiles();
+  if (!lists.has(dir)) await loadList(dir);
+  const f = pickNext(T);
+  if (f) play(T, f); else setMsg(T);
+}
+async function folderMenu(T, anchor) {
+  const cams = await cameras().catch(() => []);
+  showMenu(anchor, [
+    ...lib.folders.map(d => ({ label: (!T.cam && d === T.folder ? "✓ " : "   ") + "📁 " + baseName(d), title: d, run: () => setFolder(T, d) })),
+    { label: "   Choose a folder…", run: async () => { const d = await vg.lib.pickFolder(); if (d) { await setLib(await vg.lib.get()); setFolder(T, d); } } },
+    null,
+    ...cams.map(c => ({ label: (c.deviceId === T.cam ? "✓ " : "   ") + "📷 " + (c.label || "Camera"), run: () => setCamera(T, c) })),
+    ...(T.cam ? [{ label: "   Stop the camera", run: () => { T.cam = null; load(T, T.t); saveTiles(); } }] : []),
+    ...(cams.length ? [null] : []),
+    { label: "   No folder", run: () => { T.folder = null; paint(T); saveTiles(); if (!T.file) setMsg(T); } }
+  ]);
+}
+const menu = $("menu");
+function showMenu(anchor, items) {
+  const doc = anchor.ownerDocument, view = doc.defaultView;   // the tile may be in its own window
+  menu.replaceChildren(...items.map(it => {
+    if (!it) return el("hr");
+    const b = el("button", null, it.label);
+    if (it.title) b.title = it.title;
+    b.onclick = () => { menu.hidden = true; it.run(); };
+    return b;
+  }));
+  (doc.fullscreenElement || doc.body).append(menu);   // so it shows in fullscreen and pop-out windows too
+  menu.hidden = false;
+  const r = anchor.getBoundingClientRect(), m = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(r.left, view.innerWidth - m.width - 4)) + "px";
+  menu.style.top = (r.bottom + m.height + 4 > view.innerHeight ? Math.max(4, r.top - m.height - 2) : r.bottom + 2) + "px";
+}
+const closeMenu = e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; };
+
+function render() {
+  grid.replaceChildren();
+  rt.clear();
+  for (const T of tiles) { grid.append(makeTile(T)); load(T, T.t); }
+  layout();
+}
+function addTile() {
+  const T = newTile();
+  tiles.push(T); grid.append(makeTile(T)); load(T);
+  saveTiles(); layout(); paintAll();
+}
+// Sets how many tiles there are: adds empty ones, or closes the last unpinned ones.
+function setCount(n) {
+  while (tiles.length < n) addTile();
+  if (tiles.length > n) closeTiles([...tiles].reverse().filter(x => !x.pin).slice(0, tiles.length - n));
+  $("count").value = tiles.length;
+  restartSpin();
+}
+
+/* ---- Undo close: the last tiles closed (✕ or fewer tiles) come back with Undo or Ctrl+Z ---- */
+let undoSnap = null, undoToast = null;
+function closeTiles(list) {
+  if (!list.length) return;
+  const removed = list.map(T => ({ T: { ...T, hist: [...T.hist], bag: T.bag && { ...T.bag, seen: [...T.bag.seen] } },
+    at: tiles.indexOf(T), t: rt.get(T.id).v.currentTime }));
+  undoSnap = { removed, spot, spot2 };
+  list.forEach(removeTile);
+  if (undoToast) dismissToast(undoToast);
+  undoToast = notice(list.length > 1 ? `${list.length} tiles closed` : "Tile closed", "Ctrl+Z also brings it back", "Undo", undoClose);
+}
+function removeTile(T) {
+  endHist(T);
+  const R = rt.get(T.id);
+  if (R.win) { R.win.close(); R.win = null; }               // its window closes; the tile goes with it
+  if (tiles.length === 1) { T.file = T.cam = null; T.hist = []; T.hi = -1; load(T); saveTiles(); return renderSide(); }   // the last tile is emptied, not removed
+  stopCam(R); R.v.removeAttribute("src"); R.v.load(); R.el.remove(); rt.delete(T.id);
+  tiles = tiles.filter(x => x !== T);
+  saveTiles(); layout(); paintAll(); renderSide();
+}
+function undoClose() {
+  if (!undoSnap) return;
+  const { removed } = undoSnap;
+  if (undoToast) { dismissToast(undoToast); undoToast = null; }
+  for (const { T, at, t } of removed.sort((a, b) => a.at - b.at)) {
+    const same = tileOf(T.id);                               // the last tile was only emptied: refill it
+    if (same) { Object.assign(same, T); load(same, t); continue; }
+    if (tiles.length >= MAX_TILES) break;
+    tiles.splice(Math.min(at, tiles.length), 0, T);
+    grid.append(makeTile(T)); load(T, t);
+  }
+  ({ spot, spot2 } = undoSnap);
+  undoSnap = null;
+  saveTiles(); layout(); paintAll(); renderSide(); restartSpin();
+}
+
+/* ---- Pop out: a tile moves into its own window (with all its controls); closing that window puts it back ---- */
+function popOut(T) {
+  const R = rt.get(T.id);
+  if (R.win) return R.win.close();                          // already out: closing the window brings it back
+  const w = window.open("", "vg-pop-" + T.id + Date.now().toString(36).slice(-8), "width=960,height=580");
+  if (!w) return log("couldn't open a window for a tile");
+  const d = w.document, playing = !R.v.paused, t = R.v.currentTime;
+  d.head.append(document.querySelector("style").cloneNode(true));
+  d.body.className = "popwin";
+  wireDoc(d);
+  R.win = w;
+  R.el.removeAttribute("style");
+  R.el.classList.add("popped");
+  d.body.append(R.el);
+  resume(R, t, playing);
+  // However the window gets closed (its ✕, the taskbar, the grid's ⧈), the tile comes back where it was, playing
+  // if it was. Closing resets the video before this notices, so both are noted while the window is open.
+  R.popAt = { t, playing };
+  const watch = setInterval(() => {
+    if (!w.closed) return void (R.popAt = { t: R.v.currentTime, playing: !R.v.paused });
+    clearInterval(watch); dock(T);
+  }, 300);
+  if (spot === T.id || spot2 === T.id) ensureSpot();
+  layout();
+}
+// Closing a window drops the event handlers of everything that was in it, so the tile is built afresh in the
+// grid and carries on from the same spot.
+function dock(T) {
+  const R = rt.get(T.id);
+  if (!R?.win) return;
+  R.win = null;
+  grid.append(makeTile(T));
+  load(T, R.popAt.t);
+  if (!R.popAt.playing) rt.get(T.id).v.pause();
+  layout();
+}
+// Moving a video element to another window stops it; carry on where it was.
+function resume(R, t, playing) {
+  if (Math.abs(R.v.currentTime - t) > 0.5) R.v.currentTime = t;
+  if (playing) R.v.play().catch(() => {});
+  paint(tileOf(R.el.dataset.id));
+}
+
+/* ================= Layout ================= */
+
+function fitWidth(c, n, W, H, gap) {
+  const r = Math.ceil(n / c);
+  return Math.max(0, Math.min((W - (c - 1) * gap) / c - BORDER, ((H - (r - 1) * gap) / r - BAR - BORDER) * ASPECT));
+}
+function fillColumns(n, W, H) {
+  let best = 1, bestErr = Infinity;
+  for (let k = 1; k <= n; k++) {
+    const r = Math.ceil(n / k), err = Math.abs(Math.log((W / k) / (H / r) / ASPECT)) + (k * r - n) * 0.15;
+    if (err < bestErr) { bestErr = err; best = k; }
+  }
+  return best;
+}
+function gridSlots(area, n, fill, gap, forcedCols) {
+  if (!n) return [];
+  let c;
+  if (forcedCols) c = Math.max(1, Math.min(forcedCols, n));
+  else if (fill) c = fillColumns(n, area.w, area.h);
+  else { c = 1; let best = -1; for (let k = 1; k <= n; k++) { const w = fitWidth(k, n, area.w, area.h, gap); if (w > best + 0.5) { best = w; c = k; } } }
+  const r = Math.ceil(n / c);
+  let cw, ch;
+  if (fill) { cw = (area.w - (c - 1) * gap) / c; ch = (area.h - (r - 1) * gap) / r; }
+  else { const vw = fitWidth(c, n, area.w, area.h, gap); cw = vw + BORDER; ch = vw / ASPECT + BAR + BORDER; }
+  const y0 = area.y + (area.h - (r * ch + (r - 1) * gap)) / 2;
+  return Array.from({ length: n }, (_, i) => {
+    const row = Math.floor(i / c), col = i % c, inRow = row === r - 1 ? n - row * c : c;
+    const x0 = area.x + (area.w - (inRow * cw + (inRow - 1) * gap)) / 2;
+    return { x: x0 + col * (cw + gap), y: y0 + row * (ch + gap), w: cw, h: ch };
+  });
+}
+function place(e, slot, fs) {
+  let { x, y, w, h } = slot;
+  if (!fs) {
+    const vw = Math.max(0, Math.min(slot.w - BORDER, (slot.h - BAR - BORDER) * ASPECT));
+    w = vw + BORDER; h = vw / ASPECT + BAR + BORDER; x = slot.x + (slot.w - w) / 2; y = slot.y + (slot.h - h) / 2;
+  }
+  e._rect = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+  Object.assign(e.style, { left: e._rect.x + "px", top: e._rect.y + "px", width: e._rect.w + "px", height: e._rect.h + "px" });
+}
+const elOf = id => rt.get(id)?.el;
+
+// Every layout except Grid has big tile(s): the spotlight (two in Duo; the featured tile in Mosaic).
+const bigMode  = () => mode !== "grid";
+const bigTiles = () => mode === "duo" ? [spot, spot2] : [spot];
+function ensureSpot() {
+  const g = inGrid(), ok = id => g.some(T => T.id === id);
+  if (!ok(spot)) spot = g[0]?.id ?? null;
+  if (mode === "duo" && (!ok(spot2) || spot2 === spot)) spot2 = g.find(T => T.id !== spot)?.id ?? null;
+}
+
+// Mosaic: the featured tile covers a 2×2 block at the top left; the rest fill single cells around it.
+function mosaicSlots(area, n, fill, gap) {
+  const cells = n + 3;
+  let best = null;
+  for (let c = 2; c <= cells; c++) {
+    const r = Math.max(2, Math.ceil(cells / c));
+    let cw, ch, score;
+    if (fill) {
+      cw = (area.w - (c - 1) * gap) / c; ch = (area.h - (r - 1) * gap) / r;
+      score = -Math.abs(Math.log(cw / ch / ASPECT)) - (c * r - cells) * 0.15;
+    } else {
+      const vw = Math.max(0, Math.min((area.w - (c - 1) * gap) / c - BORDER, ((area.h - (r - 1) * gap) / r - BAR - BORDER) * ASPECT));
+      cw = vw + BORDER; ch = vw / ASPECT + BAR + BORDER; score = vw;
+    }
+    if (!best || score > best.score + 1e-6) best = { c, r, cw, ch, score };
+  }
+  const { c, r, cw, ch } = best;
+  const x0 = area.x + (area.w - (c * cw + (c - 1) * gap)) / 2, y0 = area.y + (area.h - (r * ch + (r - 1) * gap)) / 2;
+  const cell = (col, row, span = 1) => ({ x: x0 + col * (cw + gap), y: y0 + row * (ch + gap), w: span * cw + (span - 1) * gap, h: span * ch + (span - 1) * gap });
+  const rects = [cell(0, 0, 2)];
+  for (let row = 0; row < r && rects.length < n; row++)
+    for (let col = 0; col < c && rects.length < n; col++)
+      if (row >= 2 || col >= 2) rects.push(cell(col, row));
+  return rects;
+}
+
+function layout() {
+  const shown = inGrid(), n = shown.length;
+  $("count").value = tiles.length;
+  document.body.classList.toggle("big", bigMode());
+  $("colsWrap").style.display = mode === "grid" ? "" : "none";
+  $("posWrap").style.display = mode === "spotlight" || mode === "duo" ? "" : "none";
+  ensureSpot();
+  paintAll();
+  if (document.fullscreenElement?.classList.contains("tile")) return hideDivider();
+  const fs = document.fullscreenElement === stage || BG, gap = fs ? 0 : GAP, pad = fs ? 0 : PAD;
+  const area = { x: pad, y: pad, w: stage.clientWidth - pad * 2, h: stage.clientHeight - pad * 2 };
+  const bigs = bigTiles();
+  if (mode === "mosaic" && n > 1) {
+    hideDivider();
+    const order = [spot, ...shown.map(T => T.id).filter(id => id !== spot)];
+    mosaicSlots(area, n, fs, gap).forEach((s, i) => place(elOf(order[i]), s, fs));
+  } else if (bigMode() && n > bigs.length) {
+    // Spotlight / Duo: the big tile(s) on one side, a strip of small tiles on the other.
+    const others = shown.filter(T => !bigs.includes(T.id));
+    const pos = spotPos !== "auto" ? spotPos : area.w / area.h >= 1.3 ? "right" : "bottom";
+    const side = pos === "right" || pos === "left";
+    const sz = Math.round((side ? area.w : area.h) * stripFrac), rest = (side ? area.w : area.h) - sz - gap;
+    const strip = side ? { x: pos === "right" ? area.x + area.w - sz : area.x, y: area.y, w: sz, h: area.h }
+                       : { x: area.x, y: pos === "bottom" ? area.y + area.h - sz : area.y, w: area.w, h: sz };
+    const big = side ? { x: pos === "right" ? area.x : area.x + sz + gap, y: area.y, w: rest, h: area.h }
+                     : { x: area.x, y: pos === "bottom" ? area.y : area.y + sz + gap, w: area.w, h: rest };
+    gridSlots(big, bigs.length, fs, gap).forEach((s, i) => place(elOf(bigs[i]), s, fs));
+    gridSlots(strip, others.length, fs, gap).forEach((s, i) => place(elOf(others[i].id), s, fs));
+    placeDivider(pos, { right: strip.x - gap / 2, left: strip.x + sz + gap / 2, bottom: strip.y - gap / 2, top: strip.y + sz + gap / 2 }[pos], area);
+  } else {
+    hideDivider();
+    gridSlots(area, n, fs, gap, mode === "grid" && cols !== "auto" ? +cols : 0).forEach((s, i) => place(elOf(shown[i].id), s, fs));
+  }
+}
+
+// Makes a tile the big one. From Grid this switches to Spotlight; in Duo the tile that was big stays big as the second one.
+// manual: you picked it yourself, which stops spotlight rotation.
+function spotlight(id, manual = false) {
+  if (rt.get(id)?.win) return;                             // popped out: not in the grid
+  if (mode === "grid") { mode = "spotlight"; $("layoutSel").value = mode; store.set("vg_mode", mode); }
+  if (mode === "duo" && id !== spot) { spot2 = spot; store.set("vg_spot2", spot2); }
+  spot = id; store.set("vg_spot", spot);
+  if (spin.mode === "both") soundTo(id);            // the sound follows the spotlight
+  layout();
+  if (manual) stopSpin();
+}
+
+/* ---- Spotlight divider ---- */
+const divider = $("divider"), HANDLE = 12;
+let dividerArea = null, dividerPos = "right";
+function hideDivider() { divider.classList.remove("show"); }
+function placeDivider(pos, at, area) {
+  const side = pos === "right" || pos === "left";
+  dividerArea = area; dividerPos = pos;
+  divider.className = "show " + (side ? "side" : "below");
+  Object.assign(divider.style, side
+    ? { left: (at - HANDLE / 2) + "px", top: area.y + "px", width: HANDLE + "px", height: area.h + "px" }
+    : { left: area.x + "px", top: (at - HANDLE / 2) + "px", width: area.w + "px", height: HANDLE + "px" });
+}
+divider.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  divider.setPointerCapture(e.pointerId);
+  document.body.classList.add("resizing");
+  const move = ev => {
+    const sr = stage.getBoundingClientRect(), a = dividerArea, x = ev.clientX - sr.left, y = ev.clientY - sr.top;
+    const frac = { right: (a.x + a.w - x) / a.w, left: (x - a.x) / a.w, bottom: (a.y + a.h - y) / a.h, top: (y - a.y) / a.h }[dividerPos];
+    stripFrac = Math.min(0.5, Math.max(0.1, frac));
+    layout();
+  };
+  const up = () => {
+    divider.removeEventListener("pointermove", move);
+    divider.removeEventListener("pointerup", up);
+    divider.removeEventListener("pointercancel", up);
+    document.body.classList.remove("resizing");
+    store.set("vg_strip", stripFrac);
+  };
+  divider.addEventListener("pointermove", move);
+  divider.addEventListener("pointerup", up);
+  divider.addEventListener("pointercancel", up);
+});
+divider.addEventListener("dblclick", () => { stripFrac = STRIP_DEFAULT; store.set("vg_strip", stripFrac); layout(); });
+
+new ResizeObserver(() => layout()).observe(stage);
+document.addEventListener("fullscreenchange", () => { requestAnimationFrame(layout); setTimeout(layout, 300); });
+
+// ⛶ on something already fullscreen steps back out. On a tile while the whole grid is fullscreen,
+// that tile fills the screen; its ⛶ again returns to the fullscreen grid.
+function toggleFs(e) {
+  const doc = e.ownerDocument, cur = doc.fullscreenElement;
+  if (cur === e || (cur && !cur.contains(e))) doc.exitFullscreen();
+  else e.requestFullscreen?.().catch(() => {});
+}
+
+/* ---- Drag a tile by its bar to reorder (or into / out of the spotlight) ---- */
+function enableDrag(tile) {
+  const bar = tile.querySelector(".bar");
+  bar.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.target.closest("button, input, select") || tile.classList.contains("popped") || document.fullscreenElement === tile) return;
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    const sx = e.clientX, sy = e.clientY;
+    let moved = false, target = null;
+    const onMove = ev => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 5) return;
+      if (!moved) { moved = true; tile.classList.add("dragging"); }
+      tile.style.transform = `translate(${dx}px, ${dy}px)`;
+      const sr = stage.getBoundingClientRect(), px = ev.clientX - sr.left, py = ev.clientY - sr.top;
+      const hit = [...grid.children].find(t => t !== tile && t._rect &&
+        px >= t._rect.x && px <= t._rect.x + t._rect.w && py >= t._rect.y && py <= t._rect.y + t._rect.h) || null;
+      if (hit !== target) { target?.classList.remove("drop-target"); target = hit; target?.classList.add("drop-target"); }
+    };
+    const onUp = () => {
+      bar.removeEventListener("pointermove", onMove);
+      bar.removeEventListener("pointerup", onUp);
+      bar.removeEventListener("pointercancel", onUp);
+      tile.style.transform = "";
+      tile.classList.remove("dragging");
+      target?.classList.remove("drop-target");
+      if (!moved || !target) return;
+      const a = tile.dataset.id, b = target.dataset.id;
+      if (bigMode() && (a === spot || b === spot)) return spotlight(a === spot ? b : a, true);   // into or out of the main big spot
+      if (mode === "duo" && (a === spot2 || b === spot2)) { spot2 = a === spot2 ? b : a; store.set("vg_spot2", spot2); return layout(); }
+      const A = tileOf(a), from = tiles.indexOf(A);
+      tiles.splice(from, 1);
+      const to = tiles.indexOf(tileOf(b));
+      tiles.splice(to + (from <= to ? 1 : 0), 0, A);
+      saveTiles(); layout();
+    };
+    bar.addEventListener("pointermove", onMove);
+    bar.addEventListener("pointerup", onUp);
+    bar.addEventListener("pointercancel", onUp);
+  });
+}
+
+/* ================= Rotation ================= */
+
+// Spotlight rotation (as in Cam Grid): every few seconds the spotlight and/or the sound moves to the next tile.
+let spinTimer = null;
+const movesSpot  = () => spin.mode === "spot"  || spin.mode === "both";
+const movesSound = () => spin.mode === "sound" || spin.mode === "both";
+// The next tile after this one that isn't pinned (pinned tiles are left as they are).
+function nextFree(id) {
+  const g = inGrid(), i = g.findIndex(T => T.id === id);
+  for (let k = 1; k < g.length; k++) { const T = g[(i + k) % g.length]; if (!T.pin) return T.id; }
+  return id;
+}
+// Gives one tile in the grid the sound and mutes the rest of the grid (pop-out windows are left alone).
+function soundTo(id) {
+  for (const T of inGrid()) if (T.muted === (T.id === id)) { T.muted = T.id !== id; applyAudio(T); }
+  saveTiles();
+}
+function spinStep() {
+  if (inGrid().length < 2) return;
+  if (movesSpot() && mode === "duo") spinDuo();
+  else if (movesSpot()) { ensureSpot(); if (!tileOf(spot).pin) spotlight(nextFree(spot)); }   // with "both" the sound follows
+  else {
+    const g = inGrid().filter(T => !T.cam), cur = g.find(T => !T.muted);   // cameras have no sound
+    if (cur?.pin) return;
+    soundTo(cur ? nextFree(cur.id) : (g.find(T => !T.pin) ?? g[0]).id);
+  }
+}
+// Duo: both big tiles move on to the next two small tiles (1+2 → 3+4 → 5+6 …). A big tile never moves into
+// the other big spot, and a pinned big tile stays. With only one small tile free, the two spots take turns.
+let duoTurn = 0;
+function spinDuo() {
+  ensureSpot();
+  // Count on from the second big tile, or from the first one if the second is pinned and staying.
+  const g = inGrid(), big = [spot, spot2], i = g.findIndex(T => T.id === (tileOf(spot2).pin ? spot : spot2));
+  const pick = [...g.slice(i + 1), ...g.slice(0, i + 1)].filter(T => !T.pin && !big.includes(T.id)).map(T => T.id);
+  let slots = [0, 1].filter(k => !tileOf(big[k]).pin);          // 0 = first big spot, 1 = second
+  if (slots.length > pick.length) slots = slots.length === 2 && pick.length === 1 ? [duoTurn++ % 2] : [];
+  if (!slots.length) return;
+  for (const k of slots) big[k] = pick.shift();
+  [spot, spot2] = big;
+  store.set("vg_spot", spot); store.set("vg_spot2", spot2);
+  if (spin.mode === "both") soundTo(spot);
+  layout();
+}
+// starting: you just switched it on; "Spotlight + sound" then gives the big tile the sound right away.
+function restartSpin(starting = false) {
+  clearInterval(spinTimer);
+  if (spin.mode === "off" || inGrid().length < 2) return;
+  if (movesSpot() && mode === "grid") { mode = "spotlight"; $("layoutSel").value = mode; store.set("vg_mode", mode); layout(); }
+  if (starting && spin.mode === "both") { ensureSpot(); soundTo(spot); }
+  spinTimer = setInterval(spinStep, Math.max(5, spin.sec) * 1000);
+}
+function stopSpin() {
+  if (spin.mode === "off") return;
+  spin.mode = "off"; $("spinSel").value = "off"; store.set("vg_spin", spin);
+  restartSpin();
+}
+$("spinSel").value = spin.mode;
+$("spinSec").value = spin.sec;
+$("spinSel").onchange = e => { spin.mode = e.target.value; store.set("vg_spin", spin); restartSpin(true); };
+$("spinSec").onchange = e => { spin.sec = Math.max(5, parseInt(e.target.value, 10) || 30); e.target.value = spin.sec; store.set("vg_spin", spin); restartSpin(); };
+
+// Video rotation: unpinned tiles move on to another video.
+
+let rotTimer = null;
+function restartRot() {
+  clearInterval(rotTimer);
+  if (rot.on) rotTimer = setInterval(rotate, Math.max(10, rot.sec) * 1000);
+}
+function rotate() {
+  const can = tiles.filter(T => !T.pin && !T.cam && (rot.favs ? favs : sourceOf(T)).length);
+  for (const T of rot.all ? can : can.sort((a, b) => a.started - b.started).slice(0, 1))
+    play(T, rot.favs ? pickRandom(favs, T, "♥") : pickNext(T));
+}
+const saveRot = () => { store.set("vg_rot", rot); restartRot(); };
+$("rotOn").checked = rot.on;
+$("rotSec").value = rot.sec;
+$("rotFavs").checked = rot.favs;
+$("rotAll").value = rot.all ? "1" : "0";
+$("rotOn").onchange = e => { rot.on = e.target.checked; saveRot(); };
+$("rotSec").onchange = e => { rot.sec = Math.max(10, parseInt(e.target.value, 10) || 120); e.target.value = rot.sec; saveRot(); };
+$("rotFavs").onchange = e => { rot.favs = e.target.checked; saveRot(); };
+$("rotAll").onchange = e => { rot.all = e.target.value === "1"; saveRot(); };
+
+/* ================= Favorites and history ================= */
+
+function toggleFav(file) {
+  favs = favs.includes(file) ? favs.filter(f => f !== file) : [...favs, file];
+  store.set("vg_favs", favs);
+  paintAll(); renderSide();
+}
+function renderFavs() {
+  const shown = shownFiles();
+  $("favList").replaceChildren(...favs.map(f => {
+    const item = fileItem(f, () => toggleFav(f));
+    item.querySelector(".meta")?.remove();
+    item.querySelector("button").title = "Remove from favorites";
+    item.classList.toggle("ingrid", shown.has(f));
+    return item;
+  }));
+  $("favCount").textContent = favs.length ? `${favs.length} favorite${favs.length > 1 ? "s" : ""}. Click one to play it in the selected tile.`
+                                          : "Add a favorite with ♥ on a tile.";
+}
+
+function fmtDur(ms) { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`; }
+function fmtTime(t) {
+  const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  return (today ? "" : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " ") + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+function renderHist() {
+  const box = $("histList");
+  if (!hist.length) return box.replaceChildren(el("span", "hint", "Nothing played yet."));
+  box.replaceChildren(...hist.map(h => {
+    const item = fileItem(h.file), n = tiles.findIndex(T => T.id === h.tile), now = !h.end && n >= 0;
+    item.querySelector(".meta")?.remove();
+    item.classList.toggle("ingrid", now);
+    item.prepend(el("span", "meta", fmtTime(h.start)));
+    const where = n >= 0 ? `tile ${n + 1}` : "", dur = now ? "now" : h.end > h.start ? fmtDur(h.end - h.start) : "";
+    item.append(el("span", "meta", [where, dur].filter(Boolean).join(" · ")));
+    return item;
+  }));
+}
+// History starts closed and remembers whether you left it open.
+$("histBox").open = store.get("vg_histopen", false);
+$("histBox").ontoggle = () => store.set("vg_histopen", $("histBox").open);
+$("histClear").onclick = () => { hist = hist.filter(h => !h.end); saveHist(); renderHist(); };
+hist.forEach(h => { if (!h.end) h.end = h.start; });     // anything "playing" when the app closed has ended
+
+let sideQueued = false;
+function renderSide() {
+  if (sideQueued) return;
+  sideQueued = true;
+  requestAnimationFrame(() => { sideQueued = false; renderLib(); renderFavs(); renderHist(); });
+}
+
+/* ================= Notices ================= */
+
+const toastsEl = $("toasts");
+const dismissToast = t => { t.classList.add("out"); setTimeout(() => t.remove(), 300); };
+// A small notice with one action button. ms = 0 keeps it until it's dismissed.
+function notice(title, sub, label, action, ms = 8000) {
+  const t = el("div", "toast");
+  t.innerHTML = `<div class="body"><div class="head"><b></b><button class="act primary"></button><button class="x" title="Dismiss">✕</button></div><div class="sub"></div></div>`;
+  t.querySelector("b").textContent = title;
+  t.querySelector(".sub").textContent = sub;
+  t.querySelector(".act").textContent = label;
+  t.querySelector(".act").onclick = () => { dismissToast(t); action(); };
+  t.querySelector(".x").onclick = () => dismissToast(t);
+  if (ms) setTimeout(() => dismissToast(t), ms);
+  const fsEl = document.fullscreenElement;
+  (fsEl && fsEl !== stage ? fsEl : stage).append(toastsEl);
+  toastsEl.prepend(t);
+  return t;
+}
+
+/* ================= Sound, playback, pause while minimized ================= */
+
+$("soloChk").checked = soloSound;
+$("soloChk").onchange = e => { soloSound = e.target.checked; store.set("vg_solo", soloSound); };
+const soundAll = on => { if (movesSound()) stopSpin(); for (const T of tiles) { T.muted = !on; applyAudio(T); } saveTiles(); };
+$("muteAll").onclick = () => soundAll(false);
+$("unmuteAll").onclick = () => soundAll(true);
+$("playAll").onclick = () => {
+  const vids = tiles.filter(T => T.file).map(T => rt.get(T.id).v), anyPlaying = vids.some(v => !v.paused);
+  vids.forEach(v => anyPlaying ? v.pause() : v.play().catch(() => {}));
+};
+
+let minPaused = null;   // the videos paused because the window was minimized
+function setMinimized(min) {
+  if (min && pauseMin && !minPaused) {
+    minPaused = tiles.map(T => rt.get(T.id).v).filter(v => !v.paused);
+    minPaused.forEach(v => v.pause());
+  } else if (!min && minPaused) {
+    minPaused.forEach(v => v.play().catch(() => {}));
+    minPaused = null;
+  }
+}
+vg.onMinimized(setMinimized);
+addEventListener("focus", () => setMinimized(false));
+$("pauseMinChk").checked = pauseMin;
+$("pauseMinChk").onchange = e => { pauseMin = e.target.checked; store.set("vg_pausemin", pauseMin); };
+
+/* ================= Converted videos (cache) ================= */
+
+const size = b => b < 1e9 ? Math.round(b / 1e6) + " MB" : (b / 1e9).toFixed(1) + " GB";
+const showCache = c => { $("cacheGB").value = c.limitGB; $("cacheHint").textContent = `Using ${size(c.bytes)} of ${c.limitGB} GB.`; };
+$("cacheGB").onchange = async e => showCache(await vg.cacheLimit(Math.min(1000, Math.max(1, Math.round(+e.target.value) || 20))));
+$("cacheClear").onclick = async () => showCache(await vg.cacheClear());
+
+/* ================= Hotkeys ================= */
+
+const selTile = () => tileOf(sel) || tiles[0];
+function selectNext() {
+  const g = inGrid(), T = g[(g.indexOf(selTile()) + 1) % g.length] ?? tiles[0];
+  select(T.id);
+  if (bigMode()) spotlight(T.id);
+}
+const HOTKEYS = {
+  play:   { label: "Play / pause all", run: () => $("playAll").click() },
+  mute:   { label: "Mute / unmute all", run: () => soundAll(!tiles.some(T => T.file && !T.cam && !T.muted)) },   // any sound on: mute all; none: unmute all
+  fs:     { label: "Fullscreen the grid", run: () => toggleFs(stage) },
+  next:   { label: "Next video (selected tile)", run: () => next(selTile()) },
+  prev:   { label: "Previous video (selected tile)", run: () => prev(selTile()) },
+  sound:  { label: "Sound on/off (selected tile)", run: () => { const T = selTile(); setSound(T, T.muted); } },
+  select: { label: "Select the next tile", run: selectNext },
+  bg:     { label: "Background mode on / off", run: () => BG ? leaveBackground() : goBackground() }
+};
+const RESERVED = ["F12", "Ctrl+Shift+I", "Ctrl+Z"];           // used by the app
+const SEEK_STEP = 5;                                           // seconds ← / → jump in a fullscreen tile
+const keys = Object.fromEntries(Object.entries(store.get("vg_keys", {})).filter(([id, k]) => HOTKEYS[id] && typeof k === "string"));
+let recording = null;                                       // the action waiting for you to press its key
+const keyName = k => (k.ctrlKey ? "Ctrl+" : "") + (k.altKey ? "Alt+" : "") + (k.shiftKey ? "Shift+" : "") +
+  (k.key === " " ? "Space" : k.key.length === 1 ? k.key.toUpperCase() : k.key);
+const keyHint = t => { $("keyHint").textContent = t; };
+function renderKeys() {
+  $("keyList").replaceChildren(...Object.entries(HOTKEYS).map(([id, h]) => {
+    const row = el("label", "row"), b = el("button", null, recording === id ? "Press a key…" : keys[id] || "Not set");
+    b.onclick = () => { recording = recording === id ? null : id; keyHint(recording ? "Esc cancels. Backspace clears." : ""); renderKeys(); };
+    row.append(el("span", "dim", h.label), b);
+    return row;
+  }));
+}
+function onKey(e) {
+  if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+  const name = keyName(e), fs = (e.target.ownerDocument || e.target).fullscreenElement;
+  const fsTile = fs?.classList.contains("tile") ? fs : null;   // a single tile in fullscreen (its controls may have focus)
+  if (!recording && !fsTile && e.target.closest("input:not([type=range]):not([type=checkbox]), select")) return;
+  if (recording) {
+    const id = recording, other = Object.keys(keys).find(a => a !== id && keys[a] === name);
+    recording = null; keyHint("");
+    if (e.key === "Backspace" || e.key === "Delete") delete keys[id];
+    else if (e.key !== "Escape") {
+      if (RESERVED.includes(name)) keyHint("The app already uses that key.");
+      else if (other) keyHint(`Already used for "${HOTKEYS[other].label}".`);
+      else keys[id] = name;
+    }
+    store.set("vg_keys", keys); renderKeys();
+    e.preventDefault(); e.stopPropagation();
+    return;
+  }
+  if (fsTile && (name === "ArrowLeft" || name === "ArrowRight")) {      // ← / → jump back / forward
+    const v = fsTile.querySelector("video");
+    if (v.duration) v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + (name === "ArrowRight" ? SEEK_STEP : -SEEK_STEP)));
+    e.preventDefault(); e.stopPropagation();
+    return;
+  }
+  if (name === "Ctrl+Z") { undoClose(); e.preventDefault(); return; }
+  const id = Object.keys(keys).find(a => keys[a] === name);
+  if (id) { HOTKEYS[id].run(); e.preventDefault(); e.stopPropagation(); }
+}
+// Hotkeys, menu closing and idle hiding work in the main window and in every pop-out window.
+function wireDoc(doc) {
+  doc.addEventListener("keydown", onKey, true);
+  doc.addEventListener("pointerdown", closeMenu, true);
+  doc.addEventListener("keydown", e => { if (e.key === "Escape") menu.hidden = true; });
+  watchIdle(doc);
+}
+// After IDLE_MS without the mouse moving, the tile under the pointer hides its bar, controls and the pointer
+// (not while a menu is open). Any movement or click brings them back.
+const IDLE_MS = 5000;
+function watchIdle(doc) {
+  let timer = null, idle = null;
+  const wake = e => {
+    idle?.classList.remove("idle"); idle = null;
+    clearTimeout(timer);
+    const tile = e.target.closest?.(".tile");
+    if (tile) timer = setTimeout(() => { if (menu.hidden) (idle = tile).classList.add("idle"); }, IDLE_MS);
+  };
+  doc.addEventListener("mousemove", wake);
+  doc.addEventListener("pointerdown", wake, true);
+}
+wireDoc(document);
+renderKeys();
+
+/* ================= Log ================= */
+
+const logBox = $("logBox");
+const showLog = text => { logBox.textContent = text; logBox.scrollTop = logBox.scrollHeight; };
+vg.logRead().then(showLog);
+vg.onLog(line => showLog([...logBox.textContent.split("\n"), line].filter(Boolean).slice(-300).join("\n")));
+$("logClear").onclick = () => vg.logClear().then(() => showLog(""));
+$("logCopy").onclick = e => navigator.clipboard.writeText(logBox.textContent).then(() => {
+  e.target.textContent = "Copied"; setTimeout(() => { e.target.textContent = "Copy"; }, 1500);
+});
+
+/* ================= Updates ================= */
+
+const updStatus = t => { $("updStatus").textContent = t; };
+let updAction = null;   // what the button does: install the new app build (it carries the new page too) or just the new page
+async function checkUpdate(offer = false) {
+  $("updApply").hidden = true; updAction = null;
+  updStatus("Checking…");
+  const [page, app] = await Promise.all([vg.updateCheck(), vg.appUpdateCheck()]);
+  if (app.newer) { updStatus(`Version ${app.latest} is available (you have ${app.current}).`); updAction = installAppUpdate; }
+  else if (page.newer && page.compatible) { updStatus(`Version ${page.latest} is available (you have ${page.current}).`); updAction = installPageUpdate; }
+  else if (page.newer) updStatus(`Version ${page.latest} is out, but its app build isn't available yet.`);
+  else if (page.error || app.error) updStatus(`Version ${UI_VERSION}. Couldn't check: ${page.error || app.error}.`);
+  else updStatus(`Up to date (version ${page.current}).`);
+  $("updApply").hidden = !updAction;
+  if (offer && app.newer) notice(`VidGrid ${app.latest} is ready`, "Windows asks for permission once, then VidGrid restarts.", "Install", installAppUpdate, 0);
+}
+async function installPageUpdate() {
+  saveTiles();
+  updStatus("Downloading…");
+  const r = await vg.updateApply();
+  updStatus(r.error ? `Update failed: ${r.error}.` : `Installing version ${r.version}…`);   // the app reloads itself
+}
+async function installAppUpdate() {
+  saveTiles();
+  $("updApply").hidden = true;
+  updStatus("Downloading the app update…");
+  const r = await vg.appUpdateInstall();
+  if (r.error) { updStatus(`App update failed: ${r.error}.`); $("updApply").hidden = false; }
+  else updStatus(`Installing version ${r.version}. VidGrid will close and reopen.`);
+}
+vg.onAppUpdateProgress(p => updStatus(`Downloading the app update… ${p}%`));
+async function showChangelog() {
+  const r = await vg.changelog();
+  $("changelog").textContent = r.error ? `Couldn't load it: ${r.error}.` : r.text.replace(/^# .*\n+/, "") || "Nothing published yet.";
+}
+$("newsBox").ontoggle = () => { if ($("newsBox").open) showChangelog(); };
+$("updCheck").onclick = () => { checkUpdate(); if ($("newsBox").open) showChangelog(); };
+$("updApply").onclick = () => { $("updApply").hidden = true; updAction(); };
+
+/* ================= Background ================= */
+
+// Color and optional picture behind the tiles. The picture is shrunk to screen size and kept
+// inside the app (so the original file can be moved or deleted).
+const BG_MAX = 2560;   // longest side, in pixels
+let bg = Object.assign({ color: "#000000", fit: "cover" }, store.get("vg_bg", {}));
+let bgImg = store.get("vg_bgimg", "");
+if (!/^data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+$/.test(bgImg)) bgImg = "";   // only a stored picture, nothing else
+const bgHint = t => { $("bgHint").textContent = t || "Shows behind the tiles."; };
+function applyBg() {
+  const tile = bg.fit === "tile";
+  Object.assign(stage.style, { backgroundColor: bg.color, backgroundImage: bgImg ? `url("${bgImg}")` : "",
+    backgroundSize: tile ? "auto" : bg.fit, backgroundRepeat: tile ? "repeat" : "no-repeat", backgroundPosition: "center" });
+  $("bgRemove").disabled = !bgImg;
+}
+const saveBg = () => { store.set("vg_bg", bg); applyBg(); };
+$("bgColor").value = bg.color;
+$("bgFit").value = bg.fit;
+$("bgColor").oninput = e => { bg.color = e.target.value; saveBg(); };
+$("bgFit").onchange = e => { bg.fit = e.target.value; saveBg(); };
+$("bgPick").onclick = () => $("bgFile").click();
+$("bgRemove").onclick = () => { bgImg = ""; localStorage.removeItem("vg_bgimg"); applyBg(); bgHint(); };
+$("bgFile").onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  let pic;
+  try { pic = await createImageBitmap(f); } catch { return bgHint("Couldn't open that file as a picture."); }
+  const k = Math.min(1, BG_MAX / Math.max(pic.width, pic.height)), c = el("canvas");
+  c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
+  c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+  pic.close();
+  const url = c.toDataURL("image/webp", 0.85);
+  if (!store.set("vg_bgimg", url)) return bgHint("That picture is too big to keep. Try a smaller one.");
+  bgImg = url; applyBg(); bgHint();
+};
+applyBg(); bgHint();
+
+/* ================= Controls ================= */
+
+function applyCollapsed() { document.body.classList.toggle("collapsed", collapsed); requestAnimationFrame(layout); }
+$("layoutSel").value = mode;
+$("layoutSel").onchange = e => { mode = e.target.value; store.set("vg_mode", mode); if (mode === "grid" && movesSpot()) stopSpin(); layout(); };
+$("count").onchange = e => setCount(+e.target.value);
+$("spotPos").value = spotPos;
+$("spotPos").onchange = e => { spotPos = e.target.value; store.set("vg_spotpos", spotPos); layout(); };
+$("cols").value = cols;
+$("cols").onchange = e => { cols = e.target.value; store.set("vg_cols", cols); layout(); };
+$("fsBtn").onclick = () => toggleFs(stage);
+$("exitFs").onclick = () => document.exitFullscreen();
+$("closeSide").onclick = () => { collapsed = true; store.set("vg_collapsed", true); applyCollapsed(); };
+$("openSide").onclick = () => { collapsed = false; store.set("vg_collapsed", false); applyCollapsed(); };
+
+// Settings: opened with ⚙, closed with ✕, Esc or a click outside the box.
+const settings = $("settings");
+const hideSettings = () => { settings.hidden = true; recording = null; keyHint(""); renderKeys(); };
+$("settingsBtn").onclick = async () => { settings.hidden = false; settings.querySelector(".close").focus(); showCache(await vg.cacheInfo()); };
+settings.querySelector(".close").onclick = hideSettings;
+settings.addEventListener("click", e => { if (e.target === settings) hideSettings(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !settings.hidden) hideSettings(); });
+
+// Where each tile is in its video is kept, so the next start carries on from there.
+setInterval(saveTiles, 5000);
+addEventListener("beforeunload", saveTiles);
+
+// Background mode: pop-out windows come back first (only one window runs the grid), then the app takes over.
+async function goBackground() {
+  for (const T of tiles) { const R = rt.get(T.id); if (R.win) { R.win.close(); dock(T); } }
+  if (document.fullscreenElement) await document.exitFullscreen();
+  saveTiles();
+  vg.background(true);
+}
+$("bgBtn").onclick = goBackground;
+// In background mode, moving the mouse over the videos shows "Back to normal" for a few seconds.
+let movingTimer = null;
+stage.addEventListener("mousemove", () => {
+  if (!BG) return;
+  document.body.classList.add("moving");
+  clearTimeout(movingTimer);
+  movingTimer = setTimeout(() => document.body.classList.remove("moving"), 2500);
+});
+function leaveBackground() { saveTiles(); vg.background(false); }
+$("bgExit").onclick = leaveBackground;
+
+applyCollapsed();
+render();
+renderSide();
+vg.lib.get().then(setLib).then(() => tiles.forEach(T => { if (!T.file) next(T); }));
+restartRot();
+restartSpin();
+if (!BG) checkUpdate(true);
+</script>
+</body>
+</html>
