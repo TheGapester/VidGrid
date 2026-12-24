@@ -1,5 +1,8 @@
 # VidGrid changelog
 
+## 1.15.1
+- A tile playing your favorites keeps the 📁 button (no ♥), so it isn't confused with the tile's ♥ favorite button. Hover over 📁 to see "Playing your favorites".
+
 ## 1.15.0
 - Play your favorites like a folder: pick ♥ Favorites at the top of a tile's 📁 menu (the tile's button then shows ♥). 🔀 plays them in random order, A-Z in the order you added them, and an empty Favorites tile starts as soon as you add a favorite.
 - The 🔀 button is back to two choices, 🔀 and A-Z. Tiles that were set to ♥🔀 now use the ♥ Favorites source, with shuffle.
