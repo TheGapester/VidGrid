@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-Q7JTwCj3Re2jR5vRaBlHX0o9pm+YKTIiciYsHSRpZ0w='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-P2u/9cK2ORi7ybmAn8r9NYrpcvonsyZaPV95oHgHtFE='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -237,13 +237,13 @@
       <select id="layoutSel"><option value="grid">Grid</option><option value="spotlight">Spotlight</option><option value="duo">Duo spotlight</option><option value="mosaic">Mosaic</option></select>
     </div>
     <label class="row"><span class="dim">Tiles</span>
-      <select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select>
+      <select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
     </label>
     <label class="row" id="posWrap"><span class="dim">Small tiles</span>
       <select id="spotPos"><option value="auto">Auto</option><option value="right">Right</option><option value="left">Left</option><option value="bottom">Bottom</option><option value="top">Top</option></select>
     </label>
     <label class="row" id="colsWrap"><span class="dim">Columns</span>
-      <select id="cols"><option value="auto">Auto</option><option>1</option><option>2</option><option>3</option></select>
+      <select id="cols"><option value="auto">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option></select>
     </label>
     <div class="row split">
       <button id="fsBtn" title="Fullscreen the grid (Esc to exit)">⛶ Fullscreen</button>
@@ -369,7 +369,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.15.1";
+const UI_VERSION = "1.16.0";
 const NEEDS_BRIDGE = 5;
 
 // vg: what the app (preload.js) lets this page do.
@@ -377,7 +377,7 @@ const log = m => vg.log(m);
 addEventListener("error", e => log(`error: ${e.message} (line ${e.lineno})`));
 addEventListener("unhandledrejection", e => log("error: " + (e.reason?.message || e.reason)));
 
-const ASPECT = 16 / 9, GAP = 4, PAD = 4, BAR = 24, BORDER = 2, STRIP_DEFAULT = 0.24, MAX_TILES = 9;
+const ASPECT = 16 / 9, GAP = 4, PAD = 4, BAR = 24, BORDER = 2, STRIP_DEFAULT = 0.24, MAX_TILES = 12;
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
