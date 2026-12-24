@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-znzLmQnI3PS2UpzCdu40uPi9PcG+OZQ0/kgAAAl0Sgc='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-Q7JTwCj3Re2jR5vRaBlHX0o9pm+YKTIiciYsHSRpZ0w='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -369,7 +369,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.15.0";
+const UI_VERSION = "1.15.1";
 const NEEDS_BRIDGE = 5;
 
 // vg: what the app (preload.js) lets this page do.
@@ -848,7 +848,7 @@ function paint(T) {
   q(".name").textContent = T.cam ? "📷 " + (T.camLabel || "Camera") : T.file ? baseName(T.file) : "Empty";
   q(".name").title = T.file || "";
   q(".fold").classList.toggle("none", !T.folder);
-  q(".fold").textContent = T.cam ? "📷" : T.folder === FAVS ? "♥" : "📁";
+  q(".fold").textContent = T.cam ? "📷" : "📁";   // favorites too: a ♥ here would look like the tile's favorite button
   q(".fold").title = (T.cam ? "Camera: " + T.camLabel : T.folder === FAVS ? "Playing your favorites" : T.folder ? "Folder: " + T.folder : "No folder") + "\nClick to choose what this tile shows";
   q(".pin").classList.toggle("is", T.pin);
   q(".fav").classList.toggle("is", favs.includes(T.file));
