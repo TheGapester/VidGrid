@@ -1,5 +1,9 @@
 # VidGrid changelog
 
+## 1.15.0
+- Play your favorites like a folder: pick ♥ Favorites at the top of a tile's 📁 menu (the tile's button then shows ♥). 🔀 plays them in random order, A-Z in the order you added them, and an empty Favorites tile starts as soon as you add a favorite.
+- The 🔀 button is back to two choices, 🔀 and A-Z. Tiles that were set to ♥🔀 now use the ♥ Favorites source, with shuffle.
+
 ## 1.14.0
 - Block a video: 🚫 on a tile stops that video from ever playing again. The tile moves on to the next video, shuffle, ⏭, "move on" and rotation skip it, and it disappears from the library and favorites. A notice offers Undo right away; later, unblock it under Settings → Blocked videos. The file itself isn't touched.
 
