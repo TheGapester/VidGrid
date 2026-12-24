@@ -1,5 +1,9 @@
 # VidGrid changelog
 
+## 1.16.0
+- Up to 12 videos at once (Videos: 10, 11 and 12).
+- Grid's Columns setting has a 4 option, for 4 × 3 with 12 videos.
+
 ## 1.15.1
 - A tile playing your favorites keeps the 📁 button (no ♥), so it isn't confused with the tile's ♥ favorite button. Hover over 📁 to see "Playing your favorites".
 
