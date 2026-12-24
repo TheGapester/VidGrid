@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-dgmjxUZJK4vztwOav2Jzmn81xY6HJAEmyXpQQ84etzs='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-znzLmQnI3PS2UpzCdu40uPi9PcG+OZQ0/kgAAAl0Sgc='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -111,7 +111,7 @@
   .tile.spot .bar .name::before { content:"★ "; color:var(--accent); }
   .bar button, .ctl button { padding:0 5px; font-size:12px; line-height:18px; }
   .bar .fav.is { color:var(--fav); border-color:var(--fav); }
-  .bar .pin.is, .ctl .order.is { border-color:var(--accent); }
+  .bar .pin.is { border-color:var(--accent); }
   .bar .pin:not(.is) { filter:grayscale(1); opacity:.6; }
   .ctl .order { min-width:34px; }
   .bar .fit { min-width:34px; }
@@ -263,7 +263,7 @@
     </label>
     <label class="row"><span class="dim">Every (seconds)</span><input id="spinSec" type="number" min="5" step="5"></label>
     <p class="hint">Picking a tile yourself stops it. Pinned tiles (📍) are skipped.</p>
-    <label class="row" style="margin-top:10px"><span class="dim" title="Every so often, unpinned tiles move on to another video, the way each tile's A-Z / 🔀 / ♥🔀 button says.">Rotate videos</span><input id="rotOn" type="checkbox"></label>
+    <label class="row" style="margin-top:10px"><span class="dim" title="Every so often, unpinned tiles move on to another video, from the tile's folder or favorites, the way its 🔀 / A-Z button says.">Rotate videos</span><input id="rotOn" type="checkbox"></label>
     <label class="row"><span class="dim">Swap every (seconds)</span><input id="rotSec" type="number" min="10" step="10"></label>
     <label class="row"><span class="dim" title="Swap in random favorites instead, from any folder. Tiles without a folder take part too.">Favorites only</span><input id="rotFavs" type="checkbox"></label>
     <label class="row"><span class="dim">Swap</span>
@@ -369,7 +369,7 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.14.0";
+const UI_VERSION = "1.15.0";
 const NEEDS_BRIDGE = 5;
 
 // vg: what the app (preload.js) lets this page do.
@@ -418,7 +418,9 @@ const newTile = () => ({ id: Math.random().toString(36).slice(2, 10), folder: nu
   cam: null, camLabel: "" });   // cam: a live camera (e.g. OBS Virtual Camera) showing in place of videos
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 let tiles = store.get("vg_tiles", []);
-tiles = (Array.isArray(tiles) ? tiles : []).slice(0, MAX_TILES).map(t => Object.assign(newTile(), t));
+const FAVS = "♥";   // a tile's folder when it plays your favorites
+tiles = (Array.isArray(tiles) ? tiles : []).slice(0, MAX_TILES).map(t => Object.assign(newTile(), t,
+  t.order === "favs" ? { folder: FAVS, order: "shuffle" } : {}));   // up to 1.14.0, favorites were a third 🔀 choice
 if (!tiles.length) tiles = [newTile(), newTile(), newTile(), newTile()];
 const rt = new Map();   // tile id -> what's on screen: { el, v, level, token, win (its own window, when popped out) }
 const tileOf = id => tiles.find(T => T.id === id);
@@ -442,7 +444,7 @@ async function loadList(dir) {
 function setLib(l) {
   lib = l;
   for (const d of [...lists.keys()]) if (!lib.folders.includes(d)) lists.delete(d);
-  for (const T of tiles) if (T.folder && !lib.folders.includes(T.folder)) { T.folder = null; paint(T); }
+  for (const T of tiles) if (T.folder && T.folder !== FAVS && !lib.folders.includes(T.folder)) { T.folder = null; paint(T); }
   renderLib();
   return Promise.all(lib.folders.filter(d => !lists.has(d)).map(loadList));
 }
@@ -565,18 +567,18 @@ function pickRandom(list, T, key) {
   const pool = notShown.length ? notShown : fresh;
   return pool[Math.floor(Math.random() * pool.length)];
 }
-// Where a tile's next video comes from (🔀 cycles through these): the next by name in its folder,
-// a random one from its folder, or a random favorite from any folder.
+// A tile plays from its folder or from your favorites (picked in its 📁 menu), in the order its 🔀 button says:
+// a random video, or the next one (by name in a folder; in the order you added them for favorites).
 const ORDERS = {
-  name:    { label: "A-Z", title: "By name: ⏭ and move on play the next video in this tile's folder" },
-  shuffle: { label: "🔀",  title: "Shuffle: ⏭ and move on play a random video from this tile's folder" },
-  favs:    { label: "♥🔀", title: "Favorites: ⏭ and move on play a random favorite, from any folder" }
+  shuffle: { label: "🔀",  title: "Shuffle: ⏭ and move on play a random video from this tile's folder or favorites" },
+  name:    { label: "A-Z", title: "In order: ⏭ and move on play the next video (by name in a folder; in the order you added them for favorites)" }
 };
-const sourceOf = T => allowed(T.order === "favs" ? favs : (T.folder && lists.get(T.folder)) || []);
+const listOf = T => T.folder === FAVS ? favs : (T.folder && lists.get(T.folder)) || [];
+const sourceOf = T => allowed(listOf(T));
 function pickNext(T) {
   const list = sourceOf(T);
   if (!list.length) return null;
-  return T.order === "name" ? list[(list.indexOf(T.file) + 1) % list.length] : pickRandom(list, T, T.order === "favs" ? "♥" : T.folder);
+  return T.order === "name" ? list[(list.indexOf(T.file) + 1) % list.length] : pickRandom(list, T, T.folder);
 }
 function restart(T) { const v = rt.get(T.id).v; v.currentTime = 0; v.play().catch(() => {}); }
 function next(T) {
@@ -588,7 +590,7 @@ function next(T) {
 function prev(T) {
   if (T.cam) return;
   if (T.hi > 0) { T.hi--; return play(T, T.hist[T.hi], false); }
-  const list = allowed((T.folder && lists.get(T.folder)) || []);
+  const list = sourceOf(T);
   if (T.order !== "name" || !list.length) return T.file && restart(T);
   const i = list.indexOf(T.file), f = list[(i < 0 ? list.length : i) - 1] ?? list[list.length - 1];
   T.hist.unshift(f); T.hi = 0;
@@ -626,7 +628,7 @@ function endHist(T) {
 const prepMsg = new Map();   // file -> "Preparing…" text while the app converts it
 // What an empty tile says, so it's clear why nothing plays.
 function emptyReason(T) {
-  if (T.order === "favs") return favs.length ? "Every favorite is blocked." : "No favorites yet. Add some with ♥, or switch this tile off ♥🔀.";
+  if (T.folder === FAVS) return favs.length ? "Every favorite is blocked." : "No favorites yet. Add some with ♥ on a tile and they'll play here.";
   if (T.folder) return lists.get(T.folder)?.length ? "Every video in this folder is blocked (Settings → Blocked videos)." : "This folder has no videos.";
   return "No video yet. Pick a folder with 📁, click a video in the library, or drop videos here.";
 }
@@ -790,7 +792,7 @@ function makeTile(T) {
   q(".play").onclick = () => v.paused ? v.play().catch(() => {}) : v.pause();
   q(".order").onclick = () => {
     const keys = Object.keys(ORDERS);
-    T.order = keys[(keys.indexOf(T.order) + 1) % keys.length];
+    T.order = keys[(keys.indexOf(T.order) + 1) % keys.length] ?? "shuffle";
     paint(T); saveTiles();
     if (!T.file) next(T);                              // an empty tile starts as soon as it has something to play
   };
@@ -846,8 +848,8 @@ function paint(T) {
   q(".name").textContent = T.cam ? "📷 " + (T.camLabel || "Camera") : T.file ? baseName(T.file) : "Empty";
   q(".name").title = T.file || "";
   q(".fold").classList.toggle("none", !T.folder);
-  q(".fold").textContent = T.cam ? "📷" : "📁";
-  q(".fold").title = (T.cam ? "Camera: " + T.camLabel : T.folder ? "Folder: " + T.folder : "No folder") + "\nClick to choose what this tile shows";
+  q(".fold").textContent = T.cam ? "📷" : T.folder === FAVS ? "♥" : "📁";
+  q(".fold").title = (T.cam ? "Camera: " + T.camLabel : T.folder === FAVS ? "Playing your favorites" : T.folder ? "Folder: " + T.folder : "No folder") + "\nClick to choose what this tile shows";
   q(".pin").classList.toggle("is", T.pin);
   q(".fav").classList.toggle("is", favs.includes(T.file));
   q(".fav").disabled = q(".block").disabled = !T.file;
@@ -860,7 +862,6 @@ function paint(T) {
   e.classList.toggle("paused", !!T.file && v.paused);
   q(".order").textContent = ORDERS[T.order].label;
   q(".order").title = ORDERS[T.order].title + "\nClick to change";
-  q(".order").classList.toggle("is", T.order === "favs");
   q(".end").textContent = T.loop ? "🔁" : "⤵";
   q(".end").title = T.loop ? "Loop: plays this video again when it ends. Click to move on instead." : "Move on: the next video starts when this one ends. Click to loop instead.";
   q(".snd").textContent = T.muted ? "🔇" : "🔊";
@@ -882,16 +883,17 @@ function select(id) {
   sel = id; store.set("vg_sel", sel); paintAll();
 }
 
-// Source menu: the library's folders, another folder, a live camera, or none.
+// Source menu: your favorites, the library's folders, another folder, a live camera, or none.
 async function setFolder(T, dir) {
   T.folder = dir; T.cam = null; paint(T); saveTiles();
-  if (!lists.has(dir)) await loadList(dir);
+  if (dir !== FAVS && !lists.has(dir)) await loadList(dir);
   const f = pickNext(T);
   if (f) play(T, f); else setMsg(T);
 }
 async function folderMenu(T, anchor) {
   const cams = await cameras().catch(() => []);
   showMenu(anchor, [
+    { label: (!T.cam && T.folder === FAVS ? "✓ " : "   ") + `♥ Favorites (${allowed(favs).length})`, run: () => setFolder(T, FAVS) },
     ...lib.folders.map(d => ({ label: (!T.cam && d === T.folder ? "✓ " : "   ") + "📁 " + baseName(d), title: d, run: () => setFolder(T, d) })),
     { label: "   Choose a folder…", run: async () => { const d = await vg.lib.pickFolder(); if (d) { await setLib(await vg.lib.get()); setFolder(T, d); } } },
     null,
@@ -1320,6 +1322,7 @@ function toggleFav(file) {
   favs = favs.includes(file) ? favs.filter(f => f !== file) : [...favs, file];
   store.set("vg_favs", favs);
   paintAll(); renderSide();
+  for (const T of tiles) if (T.folder === FAVS && !T.file && !T.cam) next(T);   // an empty Favorites tile starts
 }
 // 🚫 Block: the video never plays again until it's unblocked in Settings. Tiles showing it move on (or
 // empty, if there's nothing else to play), it leaves favorites and every tile's ⏮ / ⏭ history.
