@@ -14,7 +14,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: "vid", privileges: { standard: t
 // What this main.js + preload.js provide to the grid page. Raise it with every change to main.js,
 // preload.js or the app build: the release workflow builds a new installer only when it goes up
 // (scripts/plan.mjs). A downloaded page that needs more than the installed app provides is never loaded.
-const BRIDGE = 6;
+const BRIDGE = 7;
 const BUNDLED_UI = path.join(__dirname, "app", "index.html");
 const downloadedUi = () => path.join(app.getPath("userData"), "ui", "index.html");
 const VERSION_RE = /^\d+\.\d+\.\d+$/;

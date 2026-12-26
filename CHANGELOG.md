@@ -1,5 +1,8 @@
 # VidGrid changelog
 
+## 1.17.1
+- Fixes the 1.17.0 installer, where the grid didn't start and no button worked. The app was built with Windows line endings, which made the page's security check reject its own script.
+
 ## 1.17.0
 - Favorites, blocked videos, tiles, history and settings are now saved by VidGrid in its own file instead of the browser storage inside the app, which could be emptied without warning if it was ever damaged (for example, when VidGrid was closed by force while saving). Your current ones move over by themselves on the first start.
 - Every saved file (these and your library) is written safely: a crash or power cut can't leave it half-written, and the previous copy is kept and used if the file is ever damaged or missing.
