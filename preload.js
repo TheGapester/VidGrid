@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 const info = ipcRenderer.sendSync("app-info");
+const saved = ipcRenderer.sendSync("state-get");   // the grid's settings, as the app holds them now
 const on = (ch, cb) => ipcRenderer.on(ch, (_e, ...a) => cb(...a));
 
 // Files and folders dropped on the window go straight to the app's library: the page learns what was
@@ -19,6 +20,10 @@ document.addEventListener("drop", e => {
 contextBridge.exposeInMainWorld("vg", {
   bridge: info.bridge,
   version: info.version,
+  // values: the settings when this page opened. migrate: the app has none yet (first start after 1.17.0).
+  state: { values: saved.values, migrate: saved.migrate, set: (k, json) => ipcRenderer.send("state-set", saved.gen, k, json) },
+  backup: () => ipcRenderer.invoke("backup-save"),
+  restore: () => ipcRenderer.invoke("backup-restore"),
   lib: {
     get: () => ipcRenderer.invoke("lib-get"),
     addFolders: () => ipcRenderer.invoke("lib-add-folders"),

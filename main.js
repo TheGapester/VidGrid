@@ -14,7 +14,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: "vid", privileges: { standard: t
 // What this main.js + preload.js provide to the grid page. Raise it with every change to main.js,
 // preload.js or the app build: the release workflow builds a new installer only when it goes up
 // (scripts/plan.mjs). A downloaded page that needs more than the installed app provides is never loaded.
-const BRIDGE = 5;
+const BRIDGE = 6;
 const BUNDLED_UI = path.join(__dirname, "app", "index.html");
 const downloadedUi = () => path.join(app.getPath("userData"), "ui", "index.html");
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -40,6 +40,7 @@ function currentUi() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 let win = null, bgWin = null;     // the main window, and the background-mode window while it's on
+const isGrid = wc => !!wc && [win, bgWin].some(w => w && !w.isDestroyed() && w.webContents === wc);   // a window showing the grid
 // Messages for the grid go to whichever window is showing it.
 const send = (ch, ...a) => { for (const w of [win, bgWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
 
@@ -61,16 +62,36 @@ ipcMain.handle("log-clear", () => { try { fs.writeFileSync(LOG_FILE(), ""); } ca
 app.on("render-process-gone", (_e, _wc, d) => log(`page process gone: ${d.reason} (exit ${d.exitCode})`));
 app.on("child-process-gone", (_e, d) => log(`${d.type} process gone: ${d.reason} (exit ${d.exitCode})`));
 
+/* ---------- saved files that a crash or power cut can't damage ---------- */
+// The new copy is written and flushed to disk under another name, the previous copy becomes <name>.bak and the new
+// one takes its place. Whenever this stops part-way, the file or its .bak is a complete copy.
+function writeSafe(file, text) {
+  const tmp = file + ".tmp", fd = fs.openSync(tmp, "w");
+  try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  if (fs.existsSync(file)) fs.renameSync(file, file + ".bak");
+  fs.renameSync(tmp, file);
+}
+// The file's contents, or its .bak's when the file is missing or damaged; null if neither can be read.
+// A damaged file is removed, so the next save can't turn it into the .bak in place of the good copy.
+function readSafe(file) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+  try {
+    const v = JSON.parse(fs.readFileSync(file + ".bak", "utf8"));
+    if (fs.existsSync(file)) { log(`${path.basename(file)} was damaged; using its backup copy`); fs.rmSync(file, { force: true }); }
+    return v;
+  } catch { return null; }
+}
+
 /* ---------- settings kept by the app: the library and the cache limit ---------- */
 const DATA_FILE = () => path.join(app.getPath("userData"), "vidgrid.json");
 const data = { folders: [], files: [], cacheGB: 20 };
 const keyOf = p => process.platform === "win32" ? p.toLowerCase() : p;   // Windows paths ignore case
+const paths = a => [...new Set([].concat(a ?? []).filter(p => typeof p === "string" && path.isAbsolute(p)))];
 let folderKeys = new Set(), fileKeys = new Set();
-function loadData() {
-  try { Object.assign(data, JSON.parse(fs.readFileSync(DATA_FILE(), "utf8"))); } catch {}
-  data.folders = [...new Set([].concat(data.folders).filter(p => typeof p === "string" && path.isAbsolute(p)))];
-  data.files = [...new Set([].concat(data.files).filter(p => typeof p === "string" && path.isAbsolute(p)))];
-  if (!(data.cacheGB >= 1 && data.cacheGB <= 1000)) data.cacheGB = 20;
+function useData(d) {
+  data.folders = paths(d?.folders);
+  data.files = paths(d?.files);
+  data.cacheGB = d?.cacheGB >= 1 && d.cacheGB <= 1000 ? d.cacheGB : 20;
   indexData();
 }
 function indexData() {
@@ -79,8 +100,87 @@ function indexData() {
 }
 function saveData() {
   indexData();
-  try { fs.writeFileSync(DATA_FILE(), JSON.stringify(data, null, 2)); } catch (e) { log("couldn't save the library: " + e.message); }
+  try { writeSafe(DATA_FILE(), JSON.stringify(data, null, 2)); } catch (e) { log("couldn't save the library: " + e.message); }
 }
+
+/* ---------- the grid's own settings: favorites, blocked videos, tiles, history, layout, hotkeys ... ---------- */
+// Kept by the app rather than in the page's browser storage, which Chromium empties without warning if it's ever
+// damaged (e.g. VidGrid closed by force while saving). The page sends each change; they're written a second later and
+// when VidGrid quits. The background picture has a file of its own: it's large and rarely changes.
+const STATE_FILE = () => path.join(app.getPath("userData"), "state.json");
+const IMAGE_FILE = () => path.join(app.getPath("userData"), "background.json");
+const IMAGE_KEY = "vg_bgimg", KEY_RE = /^vg_[a-z0-9]{1,20}$/, MAX_VALUE = 16_000_000;   // characters (JSON)
+let state = {}, stateFound = false, stateGen = 1;   // stateGen goes up on a restore: the page shown before it can't save any more
+const dirty = new Set();
+let stateTimer = null;
+const fileOfKey = k => k === IMAGE_KEY ? IMAGE_FILE() : STATE_FILE();
+function useState(s) {
+  state = {};
+  for (const [k, v] of Object.entries(s && typeof s === "object" ? s : {})) if (KEY_RE.test(k) && v != null) state[k] = v;
+}
+function loadState() {
+  const s = readSafe(STATE_FILE()), img = readSafe(IMAGE_FILE());
+  useState({ ...s, [IMAGE_KEY]: typeof img?.[IMAGE_KEY] === "string" ? img[IMAGE_KEY] : null });
+  stateFound = s !== null;
+}
+function saveState() {
+  clearTimeout(stateTimer); stateTimer = null;
+  for (const f of dirty) {
+    const keys = Object.keys(state).filter(k => (fileOfKey(k) === f));
+    try { writeSafe(f, JSON.stringify(Object.fromEntries(keys.map(k => [k, state[k]])))); }
+    catch (e) { log(`couldn't save ${path.basename(f)}: ${e.message}`); }
+  }
+  dirty.clear();
+}
+ipcMain.on("state-get", e => { e.returnValue = { values: state, gen: stateGen, migrate: !stateFound }; });
+ipcMain.on("state-set", (e, gen, k, json) => {
+  if (!isGrid(e.sender) || gen !== stateGen || typeof k !== "string" || !KEY_RE.test(k) || typeof json !== "string" || json.length > MAX_VALUE) return;
+  let v;
+  try { v = JSON.parse(json); } catch { return; }
+  if (v === null) delete state[k]; else state[k] = v;
+  stateFound = true;
+  dirty.add(fileOfKey(k));
+  stateTimer ??= setTimeout(saveState, 1000);
+});
+
+/* ---------- backup: the library and the grid's settings in one file the user keeps ---------- */
+const BACKUP_MAX = 64_000_000;   // bytes
+ipcMain.handle("backup-save", async e => {
+  if (!isGrid(e.sender)) return null;
+  const r = await dialog.showSaveDialog(win, { title: "Back up VidGrid",
+    defaultPath: path.join(app.getPath("documents"), `VidGrid backup ${new Date().toLocaleDateString("sv-SE")}.json`),
+    filters: [{ name: "VidGrid backup", extensions: ["json"] }] });
+  if (r.canceled || !r.filePath) return null;
+  try { fs.writeFileSync(r.filePath, JSON.stringify({ vidgrid: 1, version: app.getVersion(), saved: new Date().toISOString(), library: data, settings: state })); }
+  catch (err) { return { error: err.message }; }
+  log("backed up to " + r.filePath);
+  return { file: path.basename(r.filePath) };
+});
+ipcMain.handle("backup-restore", async e => {
+  if (!isGrid(e.sender)) return null;
+  const r = await dialog.showOpenDialog(win, { title: "Restore a VidGrid backup", properties: ["openFile"],
+    filters: [{ name: "VidGrid backup", extensions: ["json"] }] });
+  const file = r.filePaths[0];
+  if (r.canceled || !file) return null;
+  let b;
+  try {
+    if (fs.statSync(file).size > BACKUP_MAX) throw new Error("that file is too large to be a VidGrid backup");
+    b = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (b?.vidgrid !== 1 || typeof b.settings !== "object" || !b.settings) throw new Error("that file isn't a VidGrid backup");
+  } catch (err) { return { error: err instanceof SyntaxError ? "that file isn't a VidGrid backup" : err.message }; }
+  const when = Date.parse(b.saved) ? new Date(b.saved).toLocaleString() : "an unknown date";
+  const { response } = await dialog.showMessageBox(win, { type: "warning", buttons: ["Restore", "Cancel"], defaultId: 1, cancelId: 1,
+    title: "Restore backup", message: `Restore the backup from ${when}?`,
+    detail: "Your library, favorites, blocked videos, tiles, history and settings are replaced with the ones in the backup." });
+  if (response !== 0) return null;
+  useData(b.library); saveData(); watchFolders();
+  useState(b.settings); stateGen++; stateFound = true;
+  dirty.add(STATE_FILE()); dirty.add(IMAGE_FILE()); saveState();
+  log("restored the backup " + file);
+  for (const w of BrowserWindow.getAllWindows()) if (w !== win && w !== bgWin) w.destroy();   // pop-out windows
+  (bgWin ?? win).webContents.reload();
+  return { ok: true };
+});
 const library = () => ({ folders: data.folders, files: data.files });
 
 /* ---------- the library ---------- */
@@ -523,19 +623,19 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   try { if (fs.statSync(LOG_FILE()).size > 256_000) fs.writeFileSync(LOG_FILE(), readLog()); } catch {}   // keep the log small
   log(`VidGrid ${app.getVersion()} started (Electron ${process.versions.electron}, Chromium ${process.versions.chrome})`);
-  loadData();
+  useData(readSafe(DATA_FILE()));
+  loadState();
   for (const n of fs.existsSync(CACHE_DIR()) ? fs.readdirSync(CACHE_DIR()) : []) if (n.endsWith(".part")) fs.rmSync(path.join(CACHE_DIR(), n), { force: true });
   watchFolders();
   protocol.handle("vid", serveVideo);
   // The grid may use fullscreen and cameras (picture only, for live tiles such as OBS Virtual Camera), and only
   // from VidGrid's own windows. Never the microphone, location, notifications or anything else.
-  const ours = wc => !!wc && [win, bgWin].some(w => w && !w.isDestroyed() && w.webContents === wc);
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(perm === "fullscreen" ||
-    (perm === "media" && ours(wc) && d.mediaTypes?.length > 0 && d.mediaTypes.every(t => t === "video"))));
+    (perm === "media" && isGrid(wc) && d.mediaTypes?.length > 0 && d.mediaTypes.every(t => t === "video"))));
   session.defaultSession.setPermissionCheckHandler((wc, perm, _origin, d) => perm === "fullscreen" ||
-    (perm === "media" && d?.mediaType === "video" && ours(wc)));
+    (perm === "media" && d?.mediaType === "video" && isGrid(wc)));
   createWindow();
 });
 
 app.on("window-all-closed", () => app.quit());
-app.on("will-quit", () => { for (const p of procs) p.kill(); });
+app.on("will-quit", () => { saveState(); for (const p of procs) p.kill(); });

@@ -5,7 +5,7 @@
 <title>VidGrid</title>
 <!-- Backstop: only this page's own script (checksum kept current by scripts/seal-csp.mjs), videos only from the app's vid:// address, no network calls. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-P2u/9cK2ORi7ybmAn8r9NYrpcvonsyZaPV95oHgHtFE='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'sha256-g0R60QkfE+U3iAuAnpGGBTqLGTD9W4TR4fccGV/5obw='; style-src 'unsafe-inline'; img-src data: blob:; media-src vid:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a31; --text:#e8e8ec; --dim:#8b8b96; --accent:#f0a020; --fav:#ff5c8a; }
@@ -324,6 +324,12 @@
     <details id="newsBox"><summary class="hint">What's new</summary><pre id="changelog"></pre></details>
   </section>
   <section>
+    <h2>Backup</h2>
+    <div class="row split"><button id="backupSave">Back up…</button><button id="backupLoad">Restore…</button></div>
+    <p class="hint" id="backupHint"></p>
+    <p class="hint">Saves your library, favorites, blocked videos, tiles, history and settings to a file you choose, and puts them back from one. Videos and converted copies aren't included.</p>
+  </section>
+  <section>
     <h2>Background</h2>
     <label class="row"><span class="dim">Color</span><input id="bgColor" type="color"></label>
     <div class="row split"><button id="bgPick">Choose image…</button><button id="bgRemove">Remove image</button></div>
@@ -369,8 +375,8 @@
 <script>
 // This page's version (x.y.z), and the app level (main.js/preload.js) it needs. Raise UI_VERSION
 // for every published update; raise NEEDS_BRIDGE only when the page needs something new from the app.
-const UI_VERSION = "1.16.0";
-const NEEDS_BRIDGE = 5;
+const UI_VERSION = "1.17.0";
+const NEEDS_BRIDGE = 6;
 
 // vg: what the app (preload.js) lets this page do.
 const log = m => vg.log(m);
@@ -378,10 +384,24 @@ addEventListener("error", e => log(`error: ${e.message} (line ${e.lineno})`));
 addEventListener("unhandledrejection", e => log("error: " + (e.reason?.message || e.reason)));
 
 const ASPECT = 16 / 9, GAP = 4, PAD = 4, BAR = 24, BORDER = 2, STRIP_DEFAULT = 0.24, MAX_TILES = 12;
+// Settings are kept by the app in its own files (main.js); the page keeps a copy and sends every change.
+const saved = new Map(Object.entries(vg.state.values).map(([k, v]) => [k, JSON.stringify(v)]));
 const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
+  get(k, d) { const v = saved.get(k); return v == null ? d : JSON.parse(v); },
+  set(k, v) {
+    const j = JSON.stringify(v ?? null);
+    if (j.length > 16_000_000) return false;   // the app's limit
+    if (j === "null") saved.delete(k); else saved.set(k, j);
+    vg.state.set(k, j);
+    return true;
+  }
 };
+// Up to 1.16.0 the settings were in the page's browser storage: moved over on the first start, cleared after that.
+if (vg.state.migrate) for (let i = 0; i < localStorage.length; i++) {
+  const k = localStorage.key(i);
+  if (/^vg_[a-z0-9]+$/.test(k)) try { store.set(k, JSON.parse(localStorage.getItem(k))); } catch {}
+}
+else localStorage.clear();
 const $ = id => document.getElementById(id);
 const grid = $("grid"), stage = $("stage");
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -1613,7 +1633,7 @@ $("bgFit").value = bg.fit;
 $("bgColor").oninput = e => { bg.color = e.target.value; saveBg(); };
 $("bgFit").onchange = e => { bg.fit = e.target.value; saveBg(); };
 $("bgPick").onclick = () => $("bgFile").click();
-$("bgRemove").onclick = () => { bgImg = ""; localStorage.removeItem("vg_bgimg"); applyBg(); bgHint(); };
+$("bgRemove").onclick = () => { bgImg = ""; store.set("vg_bgimg", null); applyBg(); bgHint(); };
 $("bgFile").onchange = async e => {
   const f = e.target.files[0];
   e.target.value = "";
@@ -1638,6 +1658,14 @@ $("layoutSel").onchange = e => { mode = e.target.value; store.set("vg_mode", mod
 $("count").onchange = e => setCount(+e.target.value);
 $("spotPos").value = spotPos;
 $("spotPos").onchange = e => { spotPos = e.target.value; store.set("vg_spotpos", spotPos); layout(); };
+$("backupSave").onclick = async () => {
+  const r = await vg.backup();
+  if (r) $("backupHint").textContent = r.error ? "Couldn't save the backup: " + r.error : `Saved as "${r.file}".`;
+};
+$("backupLoad").onclick = async () => {
+  const r = await vg.restore();   // on success the app reloads the grid with the restored settings
+  if (r?.error) $("backupHint").textContent = "Couldn't restore: " + r.error + ".";
+};
 $("cols").value = cols;
 $("cols").onchange = e => { cols = e.target.value; store.set("vg_cols", cols); layout(); };
 $("fsBtn").onclick = () => toggleFs(stage);

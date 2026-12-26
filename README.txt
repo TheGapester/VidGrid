@@ -51,6 +51,12 @@ It asks for administrator permission (it installs for all users) and adds VidGri
 to the Start menu and the desktop. Installing a newer build over an older one replaces it;
 your library, favorites and settings are kept.
 
+WHERE YOUR SETTINGS ARE
+VidGrid keeps everything it saves in %APPDATA%\VidGrid: vidgrid.json (your library) and
+state.json (favorites, blocked videos, tiles, history and settings), each with a .bak copy
+of the previous save that's used if the file is ever damaged. Settings -> Backup saves all of
+it to a file of your choice and restores it from one.
+
 Windows may say "Windows protected your PC" because the installer isn't signed by a
 publisher. Click "More info", then "Run anyway".
 
