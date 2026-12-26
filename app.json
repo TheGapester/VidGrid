@@ -1,6 +1,7 @@
 {
-  "version": "1.13.0",
-  "url": "https://github.com/TheGapester/VidGrid/releases/download/v1.13.0/VidGrid-Setup-1.13.0.exe",
-  "sha256": "a00da9d4a0b1e46f1fd5d9d99f4354ab65a9744ed743e898334a66eb3c4056e7",
-  "size": 165682851
+  "version": "1.17.0",
+  "url": "https://github.com/TheGapester/VidGrid/releases/download/v1.17.0/VidGrid-Setup-1.17.0.exe",
+  "sha256": "636f109fe0347c6102c0a97b22f30bdb1e128361a281d4850aee0221dd7fc3b1",
+  "size": 165788481,
+  "bridge": 6
 }
